@@ -3,9 +3,11 @@
 The CLI for **NestLaravel** — Nx monorepo + Laravel microservices + Kafka.
 
 ```bash
-npx nestlaravel create my-project
+npx nestlaravel create my-project   # asks: PHP, Rust or Go (or pass --backend)
 cd my-project
+npx nestlaravel add auth media notifications   # optional ready-made services, any backend
 npx nestlaravel generate service orders
+npx nestlaravel generate service stock --lang go   # or in Go
 npx nestlaravel dev
 ```
 

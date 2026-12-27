@@ -8,9 +8,11 @@ versioned event contract. **Nx** orchestrates builds, tests and the dependency g
 scaffolds and upgrades everything.
 
 ```bash
-npx nestlaravel create my-project
+npx nestlaravel create my-project   # asks: PHP, Rust or Go (or pass --backend)
 cd my-project
+npx nestlaravel add auth media notifications   # optional ready-made services, any backend
 npx nestlaravel generate service orders
+npx nestlaravel generate service stock --lang go   # or in Go
 npx nestlaravel add portals                  # optional: Next.js customer + admin portals
 npx nestlaravel generate app web storefront  # optional: Next.js (web) or Flutter (mobile) client
 npx nestlaravel dev                          # API, services and clients in one terminal

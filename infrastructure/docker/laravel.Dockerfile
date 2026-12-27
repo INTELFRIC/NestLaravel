@@ -45,6 +45,8 @@ COPY ${APP_DIR}/composer.json ${APP_DIR}/composer.lock ./
 RUN composer install --no-dev --optimize-autoloader --no-scripts --prefer-dist --no-interaction --no-progress
 
 COPY ${APP_DIR}/ .
+# Path packages are symlinked into vendor/, and the runtime stage does not have them: copy the real files in.
+RUN for link in vendor/*/*; do if [ -L "$link" ]; then target=$(readlink -f "$link") && rm "$link" && cp -r "$target" "$link"; fi; done
 RUN composer dump-autoload --optimize --no-dev --no-interaction \
     && php artisan package:discover --ansi || true \
     && rm -f .env

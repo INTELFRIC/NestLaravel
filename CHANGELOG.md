@@ -5,6 +5,20 @@ and the [Keep a Changelog](https://keepachangelog.com/) format. Upgrade instruct
 
 ## [Unreleased]
 
+## [1.4.0] — Rust and Go backends, platform services, Go microservices
+
+### Added
+
+- `generate service <name> --lang go`: a Go microservice behind the PHP gateway, with the same request signature check, Kafka envelope, outbox, inbox, retries and dead-letter topics as the PHP services, wired into the gateway, Nx, Docker and CI. Needs Go 1.27+ and `--db pgsql`.
+- Platform services for every backend: `add auth|media|notifications` (or `create --with auth,media,notifications`). Each is a Laravel app copied into `apps/<name>-service`, run in Docker from `docker-compose.services.yml` with its own Postgres, plus a PHP, Go or Rust client in `apps/api`. Users need Docker, not PHP.
+- `create --backend php|rust|go` (asked interactively when omitted in a terminal; default `php`). `rust` and `go` scaffold the official beta starter with `laravel new api --rust|--go` as the gateway and wire it into Nx, `.env` secrets, the chosen `--db`, Redis, `dev`/`test`/`lint`/`build`, a production Dockerfile and Compose stack, CI and `doctor`.
+- The microservice and event generators, portals, client apps, `add tenancy` and Kafka operations remain PHP only; in Rust and Go workspaces they stop with an explanation.
+
+### Fixed
+
+- Gateway: a request to a service's base path (`/api/v1/orders`) was forwarded as `/api/v1/orders/orders`.
+- Docker: the production image of an app using the Kafka kit kept a symlink to `packages/`, so it failed to start.
+
 ## [1.3.2] — leftover Postgres volumes
 
 ### Fixed

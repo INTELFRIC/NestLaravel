@@ -2,7 +2,11 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline/promises';
 import { parseArgs } from '../args.js';
+import { appCommand, BACKENDS, isNative } from '../backends.js';
+import { scaffoldNative } from './create-native.js';
+import { addPlatformServices, withDependencies } from '../generators/platform.js';
 import { checkRequirements, printRequirements } from '../doctor.js';
 import { run, capture, nx } from '../exec.js';
 import { copyTree, ensureDir, isEmptyDir, render, templatesDir, writeIfAbsent } from '../fsx.js';
@@ -36,11 +40,14 @@ async function freePort(start, attempts = 20) {
 export const CREATE_HELP = `
 Usage: nestlaravel create <name> [options]
 
-Creates a new NestLaravel workspace (Nx + Laravel gateway + Kafka kit).
+Creates a new NestLaravel workspace (Nx + Laravel gateway).
 
 Options:
+  --backend <php|rust|go>    Laravel framework for the gateway (asked when omitted in a terminal; default: php)
+                             rust and go are beta: gateway only, no microservices, Kafka kit or portals
   --db <sqlite|pgsql|mysql>  Database for the gateway on the host (default: pgsql)
   --with-portals             Include the Next.js customer/admin portals
+  --with <list>              Platform services, comma separated: auth, media, notifications (any backend)
   --migrate                  Run migrations and seed roles after install
                              (with --db pgsql and Docker running, starts the project's Postgres container first)
   --skip-install             Do not run composer/npm install
@@ -49,6 +56,26 @@ Options:
   --skip-checks              Do not verify Node/PHP/Composer first (not recommended)
   -y, --yes                  Non-interactive
 `;
+
+/** Accepts the name or its number in the prompt. */
+export function parseBackend(input) {
+  const value = String(input ?? '').trim().toLowerCase();
+  if (value === '') return 'php';
+  const key = Object.keys(BACKENDS)[Number(value) - 1] ?? value;
+  if (!Object.hasOwn(BACKENDS, key)) throw new CliError(`--backend must be one of: ${Object.keys(BACKENDS).join(', ')}`);
+  return key;
+}
+
+async function chooseBackend(flags) {
+  if (flags.backend !== undefined) return parseBackend(flags.backend);
+  if (flags.yes || !process.stdin.isTTY) return 'php';
+  log.info('Which Laravel backend?');
+  Object.values(BACKENDS).forEach((b, i) => log.info(`  ${i + 1}) ${b.title}`));
+  const rl = createInterface({ input: process.stdin, output: process.stdout });
+  const answer = await rl.question('Backend [1]: ');
+  rl.close();
+  return parseBackend(answer);
+}
 
 export async function create(argv) {
   const { positionals, flags } = parseArgs(argv, {
@@ -66,10 +93,20 @@ export async function create(argv) {
 
   log.info(`\n${c.bold('NestLaravel')} ${FRAMEWORK_VERSION} — creating ${c.cyan(name)}\n`);
 
+  // Validated before anything is written.
+  const platform = flags.with === undefined ? [] : withDependencies(String(flags.with).split(','));
+
+  const backend = await chooseBackend(flags);
+  const native = isNative(backend);
+  if (native && flags['with-portals']) {
+    throw new CliError(`--with-portals needs the PHP backend (the portals use its auth API). Laravel ${BACKENDS[backend].label} includes its own Inertia + React frontend.`);
+  }
+  if (native && flags['skip-install']) log.warn('--skip-install has no effect on apps/api: "laravel new" always installs its dependencies.');
+
   // 1-5. System requirements ---------------------------------------------------------------------
   if (!flags['skip-checks']) {
     log.step('Checking system requirements');
-    const failed = printRequirements(checkRequirements({ db }));
+    const failed = printRequirements(checkRequirements({ db, backend }));
     if (failed.length) {
       throw new CliError(`Fix the ${failed.length} missing requirement(s) above and re-run (see "nestlaravel doctor").`);
     }
@@ -79,7 +116,7 @@ export async function create(argv) {
   // --db pgsql --migrate with a running Docker daemon: the project's own Postgres container is started before
   // migrating. Its host port must be free — another Postgres on 5432 would answer with the wrong credentials.
   const dockerUp = db === 'pgsql' && capture('docker', ['info', '--format', '{{.ServerVersion}}'], { timeout: 8000 }) != null;
-  const dockerPostgres = dockerUp && flags.migrate && !flags['skip-install'];
+  const dockerPostgres = dockerUp && flags.migrate && (native || !flags['skip-install']);
   // A Docker volume left by an earlier project of the same name keeps its old Postgres password (Postgres applies
   // POSTGRES_PASSWORD only on first init), so the new project could never log in. Instead of failing, give this project
   // a Compose name whose volumes are unused; the leftover data is never touched.
@@ -95,8 +132,12 @@ export async function create(argv) {
   log.step('Scaffolding workspace');
   const tpl = templatesDir();
   ensureDir(root);
-  copyTree(join(tpl, 'workspace'), root);
-  copyTree(join(tpl, 'service-template'), join(root, '.nestlaravel', 'service-template'));
+  if (native) {
+    for (const file of ['.env.example', '.gitattributes']) copyTree(join(tpl, 'workspace', file), join(root, file));
+  } else {
+    copyTree(join(tpl, 'workspace'), root);
+    copyTree(join(tpl, 'service-template'), join(root, '.nestlaravel', 'service-template'));
+  }
   if (flags['with-portals']) copyTree(join(tpl, 'optional', 'portals'), root);
 
   const vars = { name, version: FRAMEWORK_VERSION };
@@ -129,12 +170,13 @@ export async function create(argv) {
     nestlaravel: FRAMEWORK_VERSION,
     createdWith: FRAMEWORK_VERSION,
     name,
+    backend,
     database: db,
     portals: Boolean(flags['with-portals']),
     services: [],
     features: [],
   });
-  recordManaged(root, managedMap(tpl, []));
+  if (!native) recordManaged(root, managedMap(tpl, []));
   log.ok(`Workspace files written to ${name}/`);
 
   // 9-11. Environment, secrets, database -------------------------------------------------------------
@@ -152,35 +194,44 @@ export async function create(argv) {
   if (db === 'pgsql') rootEnv = setEnv(rootEnv, 'POSTGRES_PORT', String(dbPort));
   writeIfAbsent(join(root, '.env'), rootEnv);
 
-  // Gateway env
-  let apiEnv = readFileSync(join(root, 'apps', 'api', '.env.example'), 'utf8');
-  apiEnv = setEnv(apiEnv, 'APP_KEY', appKey());
-  apiEnv = setEnv(apiEnv, 'APP_NAME', 'gateway');
-  apiEnv = setEnv(apiEnv, 'DB_CONNECTION', db);
-  if (db !== 'sqlite') {
-    apiEnv = setEnv(apiEnv, 'DB_HOST', '127.0.0.1');
-    apiEnv = setEnv(apiEnv, 'DB_PORT', String(dbPort));
-    apiEnv = setEnv(apiEnv, 'DB_DATABASE', 'app');
-    apiEnv = setEnv(apiEnv, 'DB_USERNAME', 'app');
-    apiEnv = setEnv(apiEnv, 'DB_PASSWORD', dbPassword);
+  // 12-13. Gateway env and dependencies -------------------------------------------------------------
+  if (native) {
+    await scaffoldNative(root, { backend, db, dbPort, dbPassword, redisPassword, templates: tpl, vars, skipValidate: flags['skip-validate'] });
+    if (!flags['skip-install']) {
+      log.step('Installing Node dependencies (Nx)');
+      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: root });
+    } else {
+      log.warn('Skipped npm install in the workspace root (--skip-install).');
+    }
+  } else {
+    // Gateway env
+    let apiEnv = readFileSync(join(root, 'apps', 'api', '.env.example'), 'utf8');
+    apiEnv = setEnv(apiEnv, 'APP_KEY', appKey());
+    apiEnv = setEnv(apiEnv, 'APP_NAME', 'gateway');
+    apiEnv = setEnv(apiEnv, 'DB_CONNECTION', db);
+    if (db !== 'sqlite') {
+      apiEnv = setEnv(apiEnv, 'DB_HOST', '127.0.0.1');
+      apiEnv = setEnv(apiEnv, 'DB_PORT', String(dbPort));
+      apiEnv = setEnv(apiEnv, 'DB_DATABASE', 'app');
+      apiEnv = setEnv(apiEnv, 'DB_USERNAME', 'app');
+      apiEnv = setEnv(apiEnv, 'DB_PASSWORD', dbPassword);
+    }
+    apiEnv = setEnv(apiEnv, 'REDIS_PASSWORD', redisPassword);
+    writeIfAbsent(join(root, 'apps', 'api', '.env'), apiEnv);
+    if (db === 'sqlite') writeIfAbsent(join(root, 'apps', 'api', 'database', 'database.sqlite'), '');
+    if (!flags['skip-install']) {
+      log.step('Installing PHP dependencies (apps/api)');
+      await run('composer', ['install', '--no-interaction', '--prefer-dist', '--no-progress'], { cwd: join(root, 'apps', 'api') });
+      log.step('Installing Node dependencies (Nx)');
+      await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: root });
+    } else {
+      log.warn('Skipped dependency installation (--skip-install). Run composer install in apps/api and npm install in the root.');
+    }
   }
-  apiEnv = setEnv(apiEnv, 'REDIS_PASSWORD', redisPassword);
-  writeIfAbsent(join(root, 'apps', 'api', '.env'), apiEnv);
-  if (db === 'sqlite') writeIfAbsent(join(root, 'apps', 'api', 'database', 'database.sqlite'), '');
   log.ok('.env files created with fresh random secrets (git-ignored)');
 
-  // 12-13. Dependencies ---------------------------------------------------------------------------------
-  if (!flags['skip-install']) {
-    log.step('Installing PHP dependencies (apps/api)');
-    await run('composer', ['install', '--no-interaction', '--prefer-dist', '--no-progress'], { cwd: join(root, 'apps', 'api') });
-    log.step('Installing Node dependencies (Nx)');
-    await run('npm', ['install', '--no-audit', '--no-fund'], { cwd: root });
-  } else {
-    log.warn('Skipped dependency installation (--skip-install). Run composer install in apps/api and npm install in the root.');
-  }
-
   // 14. Migrations -------------------------------------------------------------------------------------
-  if (flags.migrate && !flags['skip-install']) {
+  if (flags.migrate && (native || !flags['skip-install'])) {
     const api = join(root, 'apps', 'api');
     if (dockerPostgres) {
       log.step(`Starting Postgres (docker compose, 127.0.0.1:${dbPort})`);
@@ -191,14 +242,23 @@ export async function create(argv) {
         `Workspace created, but nothing is listening on 127.0.0.1:${dbPort}, so migrations were not run.\n` +
           (db === 'pgsql'
             ? `  Start Postgres, then migrate:\n    cd ${name}\n    docker compose -f docker-compose.infra.yml up -d postgres\n`
-            : `  Start MySQL with database/user "app" and the DB_PASSWORD from apps/api/.env, then:\n    cd ${name}\n`) +
-          '    cd apps/api && php artisan migrate && php artisan db:seed --class="Database\\Seeders\\RolePermissionSeeder"',
+            : `  Start MySQL with database/user "app" and the password in apps/api/.env, then:\n    cd ${name}\n`) +
+          (native
+            ? `    cd apps/api && laravel migrate`
+            : '    cd apps/api && php artisan migrate && php artisan db:seed --class="Database\\Seeders\\RolePermissionSeeder"'),
       );
     }
-    log.step('Running migrations and seeding roles');
-    await run('php', ['artisan', 'migrate', '--force', '--no-interaction'], { cwd: api });
-    await run('php', ['artisan', 'db:seed', '--class=Database\\Seeders\\RolePermissionSeeder', '--force'], { cwd: api });
+    if (native) {
+      log.step('Running migrations');
+      await run(...appCommand(backend, ['migrate', '--force']), { cwd: api });
+    } else {
+      log.step('Running migrations and seeding roles');
+      await run('php', ['artisan', 'migrate', '--force', '--no-interaction'], { cwd: api });
+      await run('php', ['artisan', 'db:seed', '--class=Database\\Seeders\\RolePermissionSeeder', '--force'], { cwd: api });
+    }
   }
+
+  if (platform.length) await addPlatformServices(root, platform, flags);
 
   // git
   if (!flags['skip-git'] && capture('git', ['--version'])) {
@@ -206,7 +266,7 @@ export async function create(argv) {
   }
 
   // 16. Validation --------------------------------------------------------------------------------------
-  if (!flags['skip-install'] && !flags['skip-validate']) {
+  if (!native && !flags['skip-install'] && !flags['skip-validate']) {
     log.step('Validating the new workspace');
     await nx(['show', 'projects'], { cwd: root });
     await run('php', ['artisan', 'test'], { cwd: join(root, 'apps', 'api') });
@@ -219,11 +279,11 @@ export async function create(argv) {
   log.blank();
   log.info('Next steps:');
   log.cmd(`cd ${name}`);
-  log.cmd('npx nestlaravel generate service orders');
+  if (!native) log.cmd('npx nestlaravel generate service orders');
   log.cmd('npx nestlaravel dev');
   log.blank();
   log.info(c.dim(`Docs: https://nestlaravel.intelfric.com  ·  Manifest: ${MANIFEST}`));
-  if (!existsSync(join(root, 'apps', 'api', 'vendor'))) {
+  if (!native && !existsSync(join(root, 'apps', 'api', 'vendor'))) {
     log.warn('Dependencies are not installed yet — run composer install (apps/api) and npm install.');
   }
 }

@@ -45,6 +45,15 @@ class GatewayResilienceTest extends TestCase
         Sanctum::actingAs(User::factory()->create());
     }
 
+    public function test_the_base_path_of_a_service_is_forwarded_as_it_is(): void
+    {
+        Http::fake(['orders.internal/*' => Http::response('{}')]);
+
+        $this->getJson('/api/v1/orders')->assertOk();
+
+        Http::assertSent(fn (Request $r) => $r->url() === 'http://orders.internal/api/v1/orders');
+    }
+
     public function test_safe_requests_are_retried_with_a_fresh_signature_each_time(): void
     {
         Http::fake(['orders.internal/*' => Http::sequence()->push('', 503)->push('{"ok":true}', 200)]);

@@ -1,4 +1,5 @@
 import { parseArgs } from './args.js';
+import { backendOf, requirePhp } from './backends.js';
 import { add, ADD_HELP } from './commands/add.js';
 import { create, CREATE_HELP } from './commands/create.js';
 import { update, UPDATE_HELP } from './commands/update.js';
@@ -9,6 +10,7 @@ import { generateApp } from './generators/app.js';
 import { generateEvent } from './generators/event.js';
 import { generateKafkaEvent, generateKafkaTopic } from './generators/kafka.js';
 import { generateService } from './generators/service.js';
+import { generateGoService } from './generators/go-service.js';
 import { c, CliError, log } from './ui.js';
 import { FRAMEWORK_VERSION, RUNTIME } from './versions.js';
 import { findWorkspace, requireWorkspace } from './workspace.js';
@@ -19,12 +21,13 @@ ${c.bold('NestLaravel')} ${FRAMEWORK_VERSION} — Nx + Laravel microservices + K
 ${c.bold('Usage')}  nestlaravel <command> [options]
 
 ${c.bold('Project')}
-  create <name>                       Create a new workspace         (npx nestlaravel create my-app)
-  generate service <name>             New Laravel microservice        (wired into gateway, Nx, Docker)
+  create <name>                       Create a new workspace         (--backend php|rust|go)
+  generate service <name>             New microservice                (--lang php|go; wired into the gateway)
   generate event <type>               Schema-governed event           (--service <svc> [--version N])
   generate kafka-event <type>         Plain domain event              (--service <svc> [--consumer])
   generate kafka-topic <name>         Register a Kafka topic          (--service <svc> [--create])
   generate app web|mobile [name]      Next.js or Flutter client      (Nx serve target, gateway URL, CORS)
+  add auth|media|notifications        Ready-made services for any backend (Docker)
   add portals                         Add the Next.js customer + admin portals
   add tenancy                         Install the multi-tenancy package
 
@@ -46,13 +49,14 @@ ${c.bold('Maintain')}
   doctor                              Check Node/PHP/Composer/Docker and workspace apps
   update                              Upgrade the workspace safely   (--dry-run first)
 
+Rust and Go backends (beta) support create, add auth|media|notifications, dev, test, lint, build and doctor.
 Run "nestlaravel <command> --help" for details. Requires Node >= ${RUNTIME.node.min}, PHP >= ${RUNTIME.php.min}, Composer >= ${RUNTIME.composer.min}.
 `;
 
 const GENERATE_HELP = `
 Usage: nestlaravel generate <generator> <name> [options]
 
-  service <name> [--port N] [--force] [--skip-install]
+  service <name> [--lang php|go] [--port N] [--force] [--skip-install]
   event <domain.entity.action> --service <svc> [--version N] [--force]
   kafka-event <domain.entity.action> --service <svc> [--consumer] [--force]
   kafka-topic <name> --service <svc> [--create] [--partitions N]
@@ -93,12 +97,17 @@ export async function main(argv) {
         return 0;
       }
       const root = requireWorkspace();
+      requirePhp(root, `generate ${what}`);
       if (!name && what !== 'app') throw new CliError(`Missing name. Example: nestlaravel generate ${what} ${what === 'service' ? 'payments' : what === 'event' || what === 'kafka-event' ? 'user.created --service users' : 'user-events --service users'}`);
       if (what === 'app') {
         const [, kind, appName] = positionals;
         if (!kind) throw new CliError('Missing app type. Example: nestlaravel generate app mobile');
         await generateApp(root, kind, appName, flags);
-      } else if (what === 'service') await generateService(root, name, flags);
+      } else if (what === 'service') {
+        const lang = flags.lang ?? 'php';
+        if (lang !== 'php' && lang !== 'go') throw new CliError('--lang must be php or go.');
+        await (lang === 'go' ? generateGoService : generateService)(root, name, flags);
+      }
       else if (what === 'event') await generateEvent(root, name, flags);
       else if (what === 'kafka-event') await generateKafkaEvent(root, name, flags);
       else if (what === 'kafka-topic') await generateKafkaTopic(root, name, flags);
@@ -134,8 +143,9 @@ export async function main(argv) {
 
     case 'doctor': {
       log.info(`\n${c.bold('NestLaravel doctor')}\n`);
-      const failed = printRequirements(checkRequirements({ needDocker: false }));
       const workspace = findWorkspace();
+      const backend = workspace ? backendOf(workspace) : 'php';
+      const failed = printRequirements(checkRequirements({ needDocker: false, backend }));
       if (workspace) {
         log.info(`\n${c.bold('Workspace')} ${c.dim(workspace)}`);
         printRequirements(checkWorkspace(workspace));

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { backendOf, BACKENDS, isNative } from './backends.js';
 import { capture } from './exec.js';
 import { RUNTIME } from './versions.js';
 import { c, log } from './ui.js';
@@ -17,11 +18,19 @@ export function compareVersions(a, b) {
 
 const firstVersion = (text) => text?.match(/(\d+\.\d+(?:\.\d+)?)/)?.[1] ?? null;
 
+/** The Laravel Rust/Go starters' package.json "engines": ^22.18.0 || ^24.11.0 || >=26.0.0. */
+export function nativeNodeOk(version) {
+  const major = Number(String(version).split('.')[0]);
+  if (major === 22) return compareVersions(version, '22.18.0') >= 0;
+  if (major === 24) return compareVersions(version, '24.11.0') >= 0;
+  return major >= 26;
+}
+
 /**
  * Inspect the machine. Every check returns { name, ok, required, version, message }.
  * `required: false` checks only warn.
  */
-export function checkRequirements({ needDocker = false, db = null } = {}) {
+export function checkRequirements({ needDocker = false, db = null, backend = 'php' } = {}) {
   const results = [];
   const add = (name, { version, min, required = true, missingHint, extra }) => {
     const found = version != null;
@@ -41,6 +50,40 @@ export function checkRequirements({ needDocker = false, db = null } = {}) {
 
   add('Node.js', { version: process.versions.node, min: RUNTIME.node.min, missingHint: 'Install from https://nodejs.org' });
   add('npm', { version: firstVersion(capture('npm', ['--version'])), min: RUNTIME.npm.min, missingHint: 'Ships with Node.js.' });
+
+  const addGit = () => add('Git', { version: firstVersion(capture('git', ['--version'])), required: false, missingHint: 'Optional; used for `git init`.' });
+  const addDocker = () => {
+    const docker = firstVersion(capture('docker', ['--version']));
+    const daemon = docker ? capture('docker', ['info', '--format', '{{.ServerVersion}}'], { timeout: 8000 }) : null;
+    add('Docker', {
+      version: docker,
+      required: needDocker,
+      missingHint: 'Needed for the dev infrastructure and image builds.',
+      extra: docker ? { ok: daemon != null, message: daemon ? `${docker} (daemon ${daemon})` : `${docker} — daemon not running` } : undefined,
+    });
+  };
+
+  // Rust and Go need no PHP: the toolchain, the Laravel CLI and a Node.js new enough for the starter's Vite.
+  if (backend === 'rust' || backend === 'go') {
+    const node = process.versions.node;
+    if (!nativeNodeOk(node)) {
+      results[0] = { name: 'Node.js', ok: false, required: true, version: node, message: `${node} is not supported by the Laravel starters (need ${RUNTIME.node.native}).` };
+    }
+    if (backend === 'rust') {
+      add('Rust', { version: firstVersion(capture('rustc', ['--version'])), min: RUNTIME.rust.min, missingHint: 'Install or update from https://rustup.rs' });
+      add('Cargo', { version: firstVersion(capture('cargo', ['--version'])), missingHint: 'Ships with Rust (https://rustup.rs).' });
+    } else {
+      add('Go', { version: firstVersion(capture('go', ['version'])), min: RUNTIME.go.min, missingHint: 'Install from https://go.dev/dl' });
+    }
+    const help = capture('laravel', ['new', '--help']);
+    add('Laravel CLI', {
+      version: help?.includes(`--${backend}`) ? firstVersion(capture('laravel', ['--version'])) : null,
+      missingHint: `A CLI with "laravel new --${backend}" is required: https://laravel.com/${backend}/docs/installation`,
+    });
+    addGit();
+    addDocker();
+    return results;
+  }
 
   const phpOut = capture('php', ['-r', 'echo PHP_VERSION;']);
   const phpVersion = firstVersion(phpOut);
@@ -80,16 +123,8 @@ export function checkRequirements({ needDocker = false, db = null } = {}) {
     missingHint: 'Install from https://getcomposer.org',
   });
 
-  add('Git', { version: firstVersion(capture('git', ['--version'])), required: false, missingHint: 'Optional; used for `git init`.' });
-
-  const docker = firstVersion(capture('docker', ['--version']));
-  const daemon = docker ? capture('docker', ['info', '--format', '{{.ServerVersion}}'], { timeout: 8000 }) : null;
-  add('Docker', {
-    version: docker,
-    required: needDocker,
-    missingHint: 'Needed for Kafka/Postgres/Redis dev infrastructure and image builds.',
-    extra: docker ? { ok: daemon != null, message: daemon ? `${docker} (daemon ${daemon})` : `${docker} — daemon not running` } : undefined,
-  });
+  addGit();
+  addDocker();
 
   const rdkafka = (capture('php', ['-m']) ?? '').toLowerCase().split(/\r?\n/).includes('rdkafka');
   results.push({
@@ -126,9 +161,27 @@ export function checkWorkspace(root) {
   const apps = join(root, 'apps');
   if (!existsSync(apps)) return results;
 
+  const backend = backendOf(root);
+  if (isNative(backend)) {
+    const api = join(apps, 'api');
+    const problems = [];
+    if (!existsSync(join(api, '.env'))) problems.push('.env missing (copy .env.example)');
+    else if (!/^APP_KEY=.+$/m.test(readFileSync(join(api, '.env'), 'utf8'))) problems.push('APP_KEY empty (laravel key:generate)');
+    if (!existsSync(join(api, 'node_modules'))) problems.push('npm dependencies not installed');
+    results.push({ name: 'api', ok: problems.length === 0, required: false, message: problems.length ? problems.join('; ') : `Laravel ${BACKENDS[backend].label}: env and dependencies look sane` });
+  }
+
+  const hasGoService = readdirSync(apps).some((name) => name !== 'api' && existsSync(join(apps, name, 'go.mod')));
+  if (hasGoService) {
+    const version = capture('go', ['version'])?.match(/go(\d+\.\d+(\.\d+)?)/)?.[1];
+    const ok = Boolean(version) && compareVersions(version, RUNTIME.go.min) >= 0;
+    results.push({ name: 'Go', ok, required: false, message: ok ? version : `${version ?? 'not found'} (Go services need ${RUNTIME.go.min}+)` });
+  }
+
   for (const entry of readdirSync(apps, { withFileTypes: true })) {
     const dir = join(apps, entry.name);
-    if (!entry.isDirectory() || !existsSync(join(dir, 'artisan'))) continue;
+    // Platform services run in Docker, so a Rust/Go machine needs no vendor/ for them.
+    if (!entry.isDirectory() || !existsSync(join(dir, 'artisan')) || (isNative(backend) && existsSync(join(dir, '.platform-service')))) continue;
 
     const problems = [];
     if (!existsSync(join(dir, 'vendor', 'autoload.php'))) problems.push('composer dependencies not installed');

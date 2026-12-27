@@ -2,8 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { connect } from 'node:net';
 import { dirname, join } from 'node:path';
 import { parseArgs } from '../args.js';
+import { appCommand, backendOf, isNative } from '../backends.js';
 import { capture, nx, run } from '../exec.js';
 import { c, CliError, log } from '../ui.js';
+import { COMPOSE_FILE } from '../generators/platform.js';
+import { ensureGoDatabases } from '../generators/go-service.js';
 import { getEnv } from '../secrets.js';
 import { readManifest, requireWorkspace } from '../workspace.js';
 
@@ -63,6 +66,9 @@ export function gatewayDbConfig(root) {
   const file = join(root, 'apps', 'api', '.env');
   if (!existsSync(file)) return null;
   const env = readFileSync(file, 'utf8');
+  // Laravel Rust and Go are configured by one DATABASE_URL.
+  const url = getEnv(env, 'DATABASE_URL');
+  if (url && isNative(backendOf(root))) return fromDatabaseUrl(root, url);
   const driver = getEnv(env, 'DB_CONNECTION') || 'sqlite';
   return {
     driver,
@@ -72,6 +78,23 @@ export function gatewayDbConfig(root) {
     username: getEnv(env, 'DB_USERNAME') || 'app',
     password: getEnv(env, 'DB_PASSWORD') || '',
     sqliteFile: join(root, 'apps', 'api', 'database', 'database.sqlite'),
+  };
+}
+
+function fromDatabaseUrl(root, url) {
+  if (url.startsWith('sqlite:')) {
+    const path = url.replace(/^sqlite:(\/\/)?/, '').split('?')[0];
+    return { driver: 'sqlite', sqliteFile: join(root, 'apps', 'api', path) };
+  }
+  const u = new URL(url);
+  const driver = u.protocol === 'mysql:' || u.protocol === 'mariadb:' ? 'mysql' : 'pgsql';
+  return {
+    driver,
+    host: u.hostname,
+    port: Number(u.port) || (driver === 'mysql' ? 3306 : 5432),
+    database: u.pathname.slice(1),
+    username: decodeURIComponent(u.username),
+    password: decodeURIComponent(u.password),
   };
 }
 
@@ -128,7 +151,8 @@ async function assertPostgresCredentials(root, db) {
 export async function prepareGatewayDatabase(root) {
   const db = gatewayDbConfig(root);
   const api = join(root, 'apps', 'api');
-  if (!db || !existsSync(join(api, 'vendor'))) return;
+  const backend = backendOf(root);
+  if (!db || (!isNative(backend) && !existsSync(join(api, 'vendor')))) return;
 
   try {
     const declared = readManifest(root).database;
@@ -150,6 +174,9 @@ export async function prepareGatewayDatabase(root) {
   if (db.driver === 'pgsql') await assertPostgresCredentials(root, db);
 
   log.step(`Preparing the gateway database (${db.driver})`);
+  if (isNative(backend)) {
+    return void (await run(...appCommand(backend, ['migrate', '--force']), { cwd: api }));
+  }
   await run('php', ['artisan', 'migrate', '--force', '--no-interaction'], { cwd: api });
   await run('php', ['artisan', 'db:seed', '--class=Database\\Seeders\\RolePermissionSeeder', '--force'], { cwd: api });
 }
@@ -204,6 +231,9 @@ export async function dev(argv) {
   // Full containerised stack (real Kafka via ext-rdkafka inside the images).
   if (flags.docker) {
     log.step('Starting the full stack in Docker (gateway + services + infra)');
+    if (existsSync(join(root, COMPOSE_FILE))) {
+      await run('docker', ['compose', '-f', COMPOSE_FILE, 'up', '-d', '--build', '--wait'], { cwd: root });
+    }
     return void (await run('docker', ['compose', 'up', '--build'], { cwd: root }));
   }
 
@@ -219,9 +249,14 @@ export async function dev(argv) {
       if (!existsSync(join(root, '.env'))) {
         throw new CliError('Missing .env in the workspace root (holds POSTGRES_PASSWORD / REDIS_PASSWORD). Re-create it from .env.example.');
       }
-      log.step('Starting infrastructure (Postgres, Redis, Kafka KRaft)');
+      log.step(isNative(backendOf(root)) ? 'Starting infrastructure (database and Redis)' : 'Starting infrastructure (Postgres, Redis, Kafka KRaft)');
       await run('docker', ['compose', '-f', 'docker-compose.infra.yml', 'up', '-d', '--wait'], { cwd: root });
       log.ok('Infrastructure is healthy');
+      await ensureGoDatabases(root);
+      if (existsSync(join(root, COMPOSE_FILE))) {
+        log.step('Starting platform services (the first build takes a few minutes)');
+        await run('docker', ['compose', '-f', COMPOSE_FILE, 'up', '-d', '--build', '--wait'], { cwd: root });
+      }
     }
   }
 

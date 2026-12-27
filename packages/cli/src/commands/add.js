@@ -1,9 +1,11 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from '../args.js';
+import { requirePhp } from '../backends.js';
 import { run } from '../exec.js';
 import { addPortals } from '../generators/app.js';
 import { copyTree, templatesDir } from '../fsx.js';
+import { addPlatformServices, PLATFORM } from '../generators/platform.js';
 import { c, CliError, log } from '../ui.js';
 import { readManifest, requireWorkspace, validateName, writeManifest } from '../workspace.js';
 
@@ -11,6 +13,10 @@ export const ADD_HELP = `
 Usage: nestlaravel add <feature> [options]
 
 Features:
+  auth           Accounts, tokens, email verification, password reset, 2FA           (any backend)
+  media          Uploads, thumbnails, signed links, local or S3 storage             (any backend)
+  notifications  Email, SMS and in-app, with templates and preferences              (any backend)
+                 These run in Docker; several can be named at once. Run again to restore missing .env files.
   portals    The Next.js customer (:3000) and admin (:3001) portals, with CORS and an Nx "serve" target;
              "nestlaravel dev" then starts them with the API. (--skip-install skips npm install)
   tenancy    Optional multi-tenancy package (nestlaravel/tenancy): single-database tenant isolation for
@@ -25,9 +31,14 @@ export async function add(argv) {
   const { positionals, flags } = parseArgs(argv, { boolean: ['skip-install', 'help'], alias: { h: 'help' } });
   const feature = positionals[0];
   if (flags.help || !feature) return void console.log(ADD_HELP);
-  if (feature !== 'tenancy' && feature !== 'portals') throw new CliError(`Unknown feature "${feature}". Available: portals, tenancy`);
+  const platform = Object.hasOwn(PLATFORM, feature);
+  if (!platform && feature !== 'tenancy' && feature !== 'portals') {
+    throw new CliError(`Unknown feature "${feature}". Available: ${Object.keys(PLATFORM).join(', ')}, portals, tenancy`);
+  }
 
   const root = requireWorkspace();
+  if (platform) return addPlatformServices(root, positionals, flags);
+  requirePhp(root, `add ${feature}`);
   if (feature === 'portals') return addPortals(root, flags);
   const manifest = readManifest(root);
 

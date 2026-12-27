@@ -2,6 +2,7 @@ import { copyFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { parseArgs } from '../args.js';
+import { isNative } from '../backends.js';
 import { compareVersions, checkRequirements } from '../doctor.js';
 import { capture, nx, run } from '../exec.js';
 import { ensureDir, templatesDir } from '../fsx.js';
@@ -74,6 +75,14 @@ export async function update(argv) {
   const majorJump = Number(target.split('.')[0]) > Number(current.split('.')[0]) && current !== '0.0.0';
   if (majorJump && !flags['allow-major']) {
     throw new CliError(`Upgrading ${current} → ${target} crosses a major version. Read UPGRADING.md, then re-run with --allow-major.`);
+  }
+  // Framework-managed files and migrations are all PHP: a Rust/Go app is upgraded with cargo / go.
+  if (isNative(manifest.backend)) {
+    if (flags['dry-run']) return log.info('Dry run: only the recorded version would change.');
+    manifest.nestlaravel = target;
+    writeManifest(root, manifest);
+    log.ok(`Recorded NestLaravel ${target}. No framework files are managed in a ${manifest.backend} workspace.`);
+    return;
   }
   const failed = checkRequirements().filter((r) => r.required && !r.ok);
   if (failed.length) throw new CliError(`Fix these first: ${failed.map((f) => `${f.name} (${f.message})`).join('; ')}`);

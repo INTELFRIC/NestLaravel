@@ -1,0 +1,14 @@
+**/.git
+**/.env
+**/.env.*
+!**/.env.example
+**/node_modules
+**/target
+**/public/build
+**/public/hot
+**/bootstrap/ssr
+**/*.sqlite
+**/*.log
+apps/api/app
+apps/api/app.exe
+.nx

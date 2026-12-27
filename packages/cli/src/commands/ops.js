@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parseArgs } from '../args.js';
+import { backendOf, isNative, requirePhp } from '../backends.js';
 import { run } from '../exec.js';
 import { c, CliError, log } from '../ui.js';
+import { MARKER } from '../generators/platform.js';
 import { requireWorkspace } from '../workspace.js';
 
 /** Commands forwarded to `php artisan` inside one or all apps: nestlaravel <name> [--service <svc>] [artisan options]. */
@@ -20,7 +22,7 @@ export function laravelApps(root) {
   const apps = join(root, 'apps');
   if (!existsSync(apps)) return [];
   return readdirSync(apps, { withFileTypes: true })
-    .filter((e) => e.isDirectory() && existsSync(join(apps, e.name, 'artisan')))
+    .filter((e) => e.isDirectory() && existsSync(join(apps, e.name, 'artisan')) && !existsSync(join(apps, e.name, MARKER)))
     .map((e) => ({ name: e.name, dir: join(apps, e.name) }))
     .sort((a, b) => (a.name === 'api' ? -1 : b.name === 'api' ? 1 : a.name.localeCompare(b.name)));
 }
@@ -56,6 +58,7 @@ export async function forward(command, argv) {
     console.log(`Usage: nestlaravel ${command} [--service <name>] [options]\n\n  ${OPS_COMMANDS[command]}\n\nRuns "php artisan ${command}" in one app (--service) or in every app. Other options are passed through.`);
     return 0;
   }
+  requirePhp(root, command);
   const apps = selectApps(root, service);
 
   let worst = 0;
@@ -115,6 +118,9 @@ export async function productionCheck(argv) {
   }
 
   const sections = [{ app: 'workspace', findings: workspaceFindings(root) }];
+  if (isNative(backendOf(root))) {
+    sections.push({ app: 'api', findings: [{ status: 'warn', message: 'the configuration audit supports the PHP backend only — this app was NOT checked' }] });
+  }
   for (const app of selectApps(root, flags.service)) {
     if (!hasVendor(app)) {
       sections.push({ app: app.name, findings: [{ status: 'warn', message: 'dependencies not installed — configuration was NOT checked' }] });

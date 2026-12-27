@@ -7,13 +7,14 @@ npm i -D nestlaravel                       # or per-project (create adds it for 
 
 | Command | What it does |
 |---------|--------------|
-| `create <name>` | New workspace. `--db pgsql|sqlite|mysql` (default `pgsql`)\|pgsql\|mysql`, `--with-portals`, `--migrate`, `--skip-install`, `--skip-git`, `--skip-validate`, `-y` |
-| `generate service <name>` | New Laravel microservice (see [MICROSERVICES.md](MICROSERVICES.md)). `--port N`, `--force`, `--skip-install` |
+| `create <name>` | New workspace. `--backend php|rust|go` (see [Backends](#backends)), `--db pgsql|sqlite|mysql` (default `pgsql`)\|pgsql\|mysql`, `--with-portals`, `--migrate`, `--skip-install`, `--skip-git`, `--skip-validate`, `-y` |
+| `generate service <name>` | New Laravel microservice (see [MICROSERVICES.md](MICROSERVICES.md)), or `--lang go` ([Go microservices](#go-microservices)). `--port N`, `--force`, `--skip-install` |
 | `generate event <type>` | **Schema-governed** event (recommended, 1.1+): class with an `EventSchema`, registered in `config/kafka.php` `events`. `--service <svc>` (services only), `--version N` (a new version is a new class `OrderCreatedV2`, published versions stay untouched), `--force` |
 | `generate kafka-event <type>` | Domain event class (+ `--consumer` handler). `--service <svc>` (use `api` for the gateway) |
 | `generate kafka-topic <name>` | Registers a topic in `config/kafka.php` and `.env.example`. `--service <svc>`, `--create` (creates it + `.dlq` on the dev broker) |
 | `generate app web\|mobile [name]` | Scaffolds a Next.js (`web`, ports 3002+) or Flutter (`mobile`, port 8090) client in `apps/<name>` with a `project.json` **`serve`** target, the gateway URL and the CORS origin; recorded in `nestlaravel.json` → `clients`. `--port N`, `--force`, `--skip-install` (see [FRONTEND.md](FRONTEND.md)) |
 | `add portals` | Adds the Next.js customer (:3000) and admin (:3001) portals to a workspace created without `--with-portals` (CORS + workspaces + `serve` targets). `--skip-install` |
+| `add auth\|media\|notifications` | Ready-made [platform services](#platform-services) for any backend. Several can be named at once; run again to restore missing `.env` files. `--skip-install` |
 | `add tenancy` | Installs the multi-tenancy package ([MULTI-TENANCY.md](MULTI-TENANCY.md)). `--service a,b` |
 | `dev` | Starts Kafka/Postgres/Redis (Docker), prepares the gateway database named in `apps/api/.env` (SQLite file, wait for Postgres/MySQL, `migrate` + role seed — no first-run 500), then serves every app with a `serve` target via Nx: API, services, portals and web/mobile clients (a Flutter client is skipped with a hint when the SDK is missing; a Next.js client when `npm install` is pending). `--no-infra`, `--docker` (full containerised stack) |
 | `test` / `lint` | `nx run-many -t test\|lint`. `--affected`, `--project <name>`, extra Nx args after `--` |
@@ -36,10 +37,76 @@ Equivalent Nx usage works everywhere: `npx nx test orders-service`, `npx nx serv
 > Other stacks (React/Vite, Vue, HTML/JS, Electron, …): create them with the framework's own tool and connect them
 > to the gateway — step-by-step in [FRONTEND.md](FRONTEND.md).
 
+## Backends
+
+`create` asks which Laravel framework runs the gateway in `apps/api`, or takes `--backend`.
+
+| | `php` (default) | `rust` (beta) | `go` (beta) |
+|---|---|---|---|
+| Scaffolded from | NestLaravel templates | `laravel new api --rust` | `laravel new api --go` |
+| Needs | PHP 8.3+, Composer | Rust 1.99+ | Go 1.27+ |
+| `create`, `dev`, `test`, `lint`, `build`, `doctor` | yes | yes | yes |
+| Infrastructure | Postgres, Redis, Kafka | Postgres, Redis | Postgres, Redis |
+| Microservices, events, Kafka kit, tenancy | yes | no | no |
+| [Platform services](#platform-services) (auth, media, notifications) | yes | yes | yes |
+| Portals and `generate app`, `production:check` | yes | no | no |
+
+Rust and Go also need a Laravel CLI that offers `laravel new --rust` / `--go`, and Node.js 22.18+, 24.11+ or 26+.
+`test` needs a running database (`dev` or `docker compose -f docker-compose.infra.yml up -d` starts it).
+The starters are pre-1.0, so their APIs can change between releases.
+
+## Go microservices
+
+In a PHP workspace with Postgres (the default), a service can be written in Go:
+
+```bash
+npx nestlaravel generate service stock --lang go
+npx nestlaravel dev
+```
+
+It is plain Go (`net/http`, `pgx`, `kafka-go`), not the Laravel Go starter. Clients call the gateway at
+`/api/v1/stock`, and the service accepts only requests the gateway signed.
+
+| Same as a PHP service | Not included |
+|---|---|
+| Request signature, replay protection, secret rotation | Sagas |
+| Event envelope, outbox, inbox, retries, dead-letter topics | Event schema registry (`generate event`) |
+| Own database, Docker containers, `dev`, `test`, `lint`, `build` | Metrics and tracing, `production:check`, `events:*` / `outbox:status` / `dlq:list` |
+
+In development `dev` serves HTTP only. Set `KAFKA_ENABLED=true` in the service's `.env` and run
+`npx nx run stock-service:outbox` (and `:consume`) to move events. The Compose stack runs both as containers.
+`go test ./...` skips the delivery tests unless `TEST_DATABASE_URL` points at a throwaway Postgres.
+
+## Platform services
+
+```bash
+npx nestlaravel add auth media notifications            # existing workspace
+npx nestlaravel create shop --backend go --with auth    # or at creation
+npx nestlaravel dev                                     # builds and starts them (Docker)
+```
+
+| Service | Port | What it does |
+|---|---|---|
+| `auth` | 8101 | Registration, sign-in, rotating refresh tokens, email verification, password reset, TOTP two-factor, sessions, roles |
+| `media` | 8102 | Uploads checked by content, image thumbnails, private/public files, signed links, local or S3 storage |
+| `notifications` | 8103 | Email, SMS (Twilio) and in-app inbox, templates, preferences, idempotent sends, retries |
+
+`media` and `notifications` need `auth`, which is added with them. Outgoing mail is caught at http://localhost:8125.
+
+- The code is copied into `apps/<name>-service` and is yours. `nestlaravel update` does not change it.
+- Each service's `README.md` lists its endpoints.
+- Browsers and mobile apps sign in against `auth` directly and send the access token to the other services and to your backend.
+- Your backend uses the client in `apps/api` (`Infrastructure/Platform/` for PHP, `platform/` for Go, `src/platform.rs` for Rust).
+  In a PHP workspace these services are separate from the gateway's own Sanctum login and its users.
+- `.env` files are not committed. After cloning, run `nestlaravel add auth` to create new ones; new signing keys sign everyone out.
+- The Compose file and ports are for development. For production set a real SMTP provider, `APP_ENV=production`,
+  `AUTH_PUBLIC_URL` / `MEDIA_PUBLIC_URL`, `CORS_ALLOWED_ORIGINS`, `APP_FRONTEND_URL`, and put a TLS proxy in front
+  (set `TRUSTED_PROXIES`, otherwise rate limits see only the proxy).
+
 ## Examples
 
 ```bash
-npx nestlaravel create shop --db `--db pgsql|sqlite|mysql` (default `pgsql`) --migrate
+npx nestlaravel create shop --db pgsql --migrate
 cd shop
 npx nestlaravel generate service orders
 npx nestlaravel generate service payments --port 8055

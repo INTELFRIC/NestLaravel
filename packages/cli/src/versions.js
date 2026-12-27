@@ -14,10 +14,12 @@ export const FRAMEWORK_VERSION = JSON.parse(
  * `min` is enforced by `doctor`/`create`; `tested` lists versions exercised in CI.
  */
 export const RUNTIME = {
-  node: { min: '20.11.0', tested: ['20', '22', '24'] },
+  node: { min: '20.11.0', tested: ['20', '22', '24'], native: '^22.18.0, ^24.11.0 or >=26' },
   npm: { min: '10.0.0' },
   php: { min: '8.3.0', tested: ['8.3', '8.4'] },
   composer: { min: '2.6.0' },
+  rust: { min: '1.99.0' },
+  go: { min: '1.27.0' },
   laravel: '^13.30',
   nx: '^23.2',
   kafka: '>=3.6 (KRaft; dev image apache/kafka 4.0)',

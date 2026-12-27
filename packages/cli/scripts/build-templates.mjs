@@ -71,6 +71,9 @@ copy('apps/customer-portal', 'optional/portals/apps/customer-portal');
 copy('apps/admin-portal', 'optional/portals/apps/admin-portal');
 copy('packages/api-client', 'optional/portals/packages/api-client');
 
+// --- platform services (`add auth|media|notifications`) ------------------------------------------
+copy('packages/cli/addons', 'addons');
+
 // --- project files owned by the CLI (rendered at create time) -------------------------------------
 copy('packages/cli/project-files', 'project-files');
 

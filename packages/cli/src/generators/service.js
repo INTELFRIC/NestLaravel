@@ -60,24 +60,7 @@ export async function generateService(root, rawName, flags) {
   writeIfAbsent(join(appDir, '.env'), svcEnv, { overwrite: Boolean(flags.force) });
   if (manifest.database === 'sqlite') writeIfAbsent(join(appDir, 'database', 'database.sqlite'), '');
 
-  // Gateway .env: same secret, proxy enabled.
-  const gatewayEnvPath = join(gatewayDir, '.env');
-  if (existsSync(gatewayEnvPath)) {
-    editFile(gatewayEnvPath, (t) => {
-      let out = setEnv(t, `${env}_SERVICE_SECRET`, serviceSecret);
-      out = setEnv(out, `${env}_SERVICE_URL`, `http://127.0.0.1:${servicePort}`);
-      out = setEnv(out, `GATEWAY_${env}_ENABLED`, 'true');
-      return out;
-    });
-  } else {
-    log.warn(`apps/api/.env not found — set ${env}_SERVICE_SECRET yourself (must equal the service's INTERNAL_SERVICE_SECRET).`);
-  }
-
-  // Root .env: secrets consumed by docker-compose.
-  const rootEnvPath = join(root, '.env');
-  if (existsSync(rootEnvPath)) {
-    editFile(rootEnvPath, (t) => setEnv(setEnv(t, `${env}_SERVICE_SECRET`, serviceSecret), `${env}_DB_PASSWORD`, dbPassword));
-  }
+  wireGatewayEnv(root, { env, port: servicePort, serviceSecret, dbPassword, dir });
 
   wireDocker(root, { name, dir, env });
   if (manifest.database === 'pgsql') writePostgresInit(root, name);
@@ -117,6 +100,25 @@ function readPort(appDir) {
     return m ? Number(m[1]) : null;
   } catch {
     return null;
+  }
+}
+
+/** Give the gateway the service's signing secret, and Compose the secret and database password. */
+export function wireGatewayEnv(root, { env, port, serviceSecret, dbPassword, dir }) {
+  const gatewayEnvPath = join(root, 'apps', 'api', '.env');
+  if (existsSync(gatewayEnvPath)) {
+    editFile(gatewayEnvPath, (t) => {
+      let out = setEnv(t, `${env}_SERVICE_SECRET`, serviceSecret);
+      out = setEnv(out, `${env}_SERVICE_URL`, `http://127.0.0.1:${port}`);
+      out = setEnv(out, `GATEWAY_${env}_ENABLED`, 'true');
+      return out;
+    });
+  } else {
+    log.warn(`apps/api/.env not found — set ${env}_SERVICE_SECRET yourself (must equal INTERNAL_SERVICE_SECRET of ${dir}).`);
+  }
+  const rootEnvPath = join(root, '.env');
+  if (existsSync(rootEnvPath)) {
+    editFile(rootEnvPath, (t) => setEnv(setEnv(t, `${env}_SERVICE_SECRET`, serviceSecret), `${env}_DB_PASSWORD`, dbPassword));
   }
 }
 
@@ -190,14 +192,14 @@ function wireDocker(root, { name, dir, env }) {
 }
 
 /** Host port the gateway's database listens on (create may have moved Postgres off 5432); services share that server. */
-function gatewayDbPort(root, driver) {
+export function gatewayDbPort(root, driver) {
   const file = join(root, 'apps', 'api', '.env');
   const configured = existsSync(file) ? getEnv(readFileSync(file, 'utf8'), 'DB_PORT') : '';
   return configured || (driver === 'pgsql' ? '5432' : '3306');
 }
 
 /** Database-per-service: a dedicated role + database created on first Postgres start. */
-function writePostgresInit(root, name) {
+export function writePostgresInit(root, name) {
   const dir = join(root, 'infrastructure', 'postgres', 'initdb');
   ensureDir(dir);
   const ident = name.replace(/-/g, '_');
