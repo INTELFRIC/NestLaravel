@@ -166,8 +166,16 @@ final class KafkaServiceProvider extends ServiceProvider
                     Console\DlqListCommand::class,
                 ]);
             } else {
-                // The audit is read-only and clashes with nothing: apps with their own commands need it too.
-                $this->commands([Console\ProductionCheckCommand::class]);
+                // Apps with their own publisher and consumer (the API gateway) still need the operations commands,
+                // which clash with nothing. Publishing, consuming, sagas and inbox pruning stay theirs.
+                $this->commands([
+                    Console\ProductionCheckCommand::class,
+                    Console\OutboxStatusCommand::class,
+                    Console\KafkaHealthCommand::class,
+                    Console\EventsListCommand::class,
+                    Console\EventsCheckCommand::class,
+                    Console\DlqListCommand::class,
+                ]);
             }
         }
     }

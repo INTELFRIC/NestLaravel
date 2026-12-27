@@ -204,7 +204,10 @@ final class OutboxPublisher
     {
         $counts = OutboxMessage::query()->select('status', DB::raw('count(*) as c'))->groupBy('status')->pluck('c', 'status');
         $oldest = OutboxMessage::query()->where('status', OutboxMessage::STATUS_PENDING)->min('created_at');
-        $oldestProcessing = OutboxMessage::query()->where('status', OutboxMessage::STATUS_PROCESSING)->min('locked_at');
+        // An app with its own, simpler outbox (the API gateway) has no claim columns and no "processing" rows.
+        $oldestProcessing = OutboxMessage::hasClaimColumns()
+            ? OutboxMessage::query()->where('status', OutboxMessage::STATUS_PROCESSING)->min('locked_at')
+            : null;
 
         return [
             'pending' => (int) ($counts[OutboxMessage::STATUS_PENDING] ?? 0),

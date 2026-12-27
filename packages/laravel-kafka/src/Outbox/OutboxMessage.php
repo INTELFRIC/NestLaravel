@@ -63,6 +63,12 @@ class OutboxMessage extends Model
         'published_at',
     ];
 
+    /** False for an app that keeps the original outbox table (the API gateway): no claim or error columns. */
+    public static function hasClaimColumns(): bool
+    {
+        return (new self)->getConnection()->getSchemaBuilder()->hasColumn((new self)->getTable(), 'locked_at');
+    }
+
     protected function casts(): array
     {
         return [

@@ -5,6 +5,12 @@ and the [Keep a Changelog](https://keepachangelog.com/) format. Upgrade instruct
 
 ## [Unreleased]
 
+## [1.4.2] — Kafka operations commands on the gateway
+
+### Fixed
+
+- `outbox:status`, `kafka:health`, `dlq:list`, `events:list` and `events:check` were not registered on the gateway, so `nestlaravel <command>` failed there. `outbox:status` also handles the gateway's own outbox table. `nestlaravel update` delivers this to existing projects.
+
 ## [1.4.1] — production:check works on the gateway
 
 ### Fixed
