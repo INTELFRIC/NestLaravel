@@ -1,6 +1,6 @@
 {
   "name": "@nestlaravel/source",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "NestLaravel framework source: Nx + Laravel microservices + Kafka, with the nestlaravel CLI",
   "scripts": {

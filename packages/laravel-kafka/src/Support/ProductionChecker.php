@@ -90,11 +90,11 @@ final class ProductionChecker
             : $this->warn('db_statement_timeout', 'No statement timeout: a runaway query can hold a connection indefinitely (set DB_STATEMENT_TIMEOUT_MS)');
 
         $missing = array_values(array_filter(
-            ['outbox_messages', (string) config('kafka.inbox.table', 'inbox_events')],
+            $this->ownsTables() ? ['outbox_messages'] : ['outbox_messages', (string) config('kafka.inbox.table', 'inbox_events')],
             static fn (string $t) => ! Schema::hasTable($t),
         ));
         $missing === []
-            ? $this->pass('migrations', 'Outbox and inbox tables exist')
+            ? $this->pass('migrations', $this->ownsTables() ? 'Outbox table exists' : 'Outbox and inbox tables exist')
             : $this->fail('migrations', 'Missing tables: '.implode(', ', $missing).' (run php artisan migrate)');
     }
 
@@ -160,7 +160,24 @@ final class ProductionChecker
         $this->warn('kafka_acls', 'Broker ACLs / topic replication cannot be verified from inside the application — review docs/KAFKA.md');
     }
 
+    /** The app keeps its own outbox and consumer deduplication (the API gateway): `kafka.register.migrations` = false. */
+    private function ownsTables(): bool
+    {
+        return ! config('kafka.register.migrations', true);
+    }
+
     private function reliability(): void
+    {
+        if ($this->ownsTables()) {
+            $this->warn('consumer_reliability', 'This app keeps its own consumer deduplication and event publishing: they are not audited here');
+        } else {
+            $this->inboxAndSchemas();
+        }
+
+        $this->outboxBacklog();
+    }
+
+    private function inboxAndSchemas(): void
     {
         config('kafka.inbox.enabled')
             ? $this->pass('inbox', 'Transactional inbox enabled (duplicate deliveries cannot repeat business effects)')
@@ -169,12 +186,15 @@ final class ProductionChecker
         config('kafka.schema.enforce_producer')
             ? $this->pass('event_schemas', 'Producer refuses events without a registered schema')
             : $this->warn('event_schemas', 'KAFKA_SCHEMA_ENFORCE_PRODUCER=false: unvalidated event payloads can be published');
+    }
 
+    private function outboxBacklog(): void
+    {
         if (Schema::hasTable('outbox_messages')) {
             try {
                 $o = (new HealthChecker)->outbox();
                 $o['failed'] > 0
-                    ? $this->warn('outbox_failed', "{$o['failed']} outbox row(s) in failed state (see: nestlaravel outbox:status)")
+                    ? $this->warn('outbox_failed', "{$o['failed']} outbox row(s) in failed state".($this->ownsTables() ? ' (see the outbox_messages table)' : ' (see: nestlaravel outbox:status)'))
                     : $this->pass('outbox_failed', 'No failed outbox rows');
                 ($o['oldest_pending_age_seconds'] ?? 0) > 300
                     ? $this->warn('outbox_backlog', 'Oldest pending outbox row is '.$o['oldest_pending_age_seconds'].'s old: is messaging:outbox-publish --daemon running?')

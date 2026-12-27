@@ -165,6 +165,9 @@ final class KafkaServiceProvider extends ServiceProvider
                     Console\InboxPruneCommand::class,
                     Console\DlqListCommand::class,
                 ]);
+            } else {
+                // The audit is read-only and clashes with nothing: apps with their own commands need it too.
+                $this->commands([Console\ProductionCheckCommand::class]);
             }
         }
     }

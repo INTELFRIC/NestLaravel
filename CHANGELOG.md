@@ -5,6 +5,12 @@ and the [Keep a Changelog](https://keepachangelog.com/) format. Upgrade instruct
 
 ## [Unreleased]
 
+## [1.4.1] — production:check works on the gateway
+
+### Fixed
+
+- `production:check` always failed on the gateway: `nestlaravel:check` was not registered there. The check now also knows that the gateway keeps its own outbox, so it no longer expects the Kafka kit inbox table. `nestlaravel update` delivers this to existing projects.
+
 ## [1.4.0] — Rust and Go backends, platform services, Go microservices
 
 ### Added
