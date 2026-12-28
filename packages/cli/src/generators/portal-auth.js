@@ -49,13 +49,13 @@ function serviceUrls(root) {
 }
 
 /** The screens, on top of a plain Next.js app's configuration files. Existing files are kept. */
-export function writeAuthApp(root, dir, baseFiles, { title, role = '', registration = true }) {
+export function writeAuthApp(root, dir, baseFiles, { title, role = '', registration = true }, screens = join(templatesDir(), 'addons', 'portal-auth')) {
   // The plain starter page and gateway client would clash with the screens.
   const skip = new Set(['src/lib/api.ts', 'src/app/layout.tsx', 'src/app/page.tsx', '.env.local', '.env.local.example']);
   for (const [file, content] of Object.entries(baseFiles)) {
     if (!skip.has(file)) writeIfAbsent(join(dir, file), content);
   }
-  copyTree(join(templatesDir(), 'addons', 'portal-auth'), dir);
+  copyTree(screens, dir);
   writeIfAbsent(
     join(dir, 'src', 'portal.ts'),
     `// What differs between the portals.
