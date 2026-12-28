@@ -4,13 +4,16 @@ import { capture, run } from '../exec.js';
 import { copyTree, ensureDir, templatesDir, writeIfAbsent } from '../fsx.js';
 import { getEnv, setEnv } from '../secrets.js';
 import { c, CliError, log } from '../ui.js';
+import { isNative, backendOf } from '../backends.js';
+import { pointEmailLinks, prepareServices, writeAuthApp } from './portal-auth.js';
 import { readManifest, validateName, writeManifest } from '../workspace.js';
 
 export const GATEWAY_URL = 'http://localhost:8000/api';
 export const APP_KINDS = { web: { stack: 'next', basePort: 3002 }, mobile: { stack: 'flutter', basePort: 8090 } };
 const PORTALS = [
-  { name: 'customer-portal', port: 3000 },
-  { name: 'admin-portal', port: 3001 },
+  { name: 'customer-portal', port: 3000, title: 'Customer Portal' },
+  // Operators are given the role; they do not sign themselves up.
+  { name: 'admin-portal', port: 3001, title: 'Admin Portal', role: 'admin', registration: false },
 ];
 const CORS_KEY = 'CORS_ALLOWED_ORIGINS';
 
@@ -87,6 +90,7 @@ async function npmInstall(root, flags) {
 
 /** nestlaravel add portals — the Next.js customer (:3000) and admin (:3001) portals. */
 export async function addPortals(root, flags = {}) {
+  if (flags.auth) return addAuthPortals(root, flags);
   const missing = PORTALS.filter((p) => !existsSync(join(root, 'apps', p.name)));
   if (missing.length === 0 && existsSync(join(root, 'packages', 'api-client'))) {
     log.ok('Portals are already installed (apps/customer-portal, apps/admin-portal).');
@@ -109,6 +113,30 @@ export async function addPortals(root, flags = {}) {
   log.ok('Portals added. They start with the API:');
   log.cmd('npx nestlaravel dev');
   log.info(c.dim('  customer-portal → http://localhost:3000   admin-portal → http://localhost:3001   (gateway CORS allows both)'));
+}
+
+/** nestlaravel add portals --auth */
+async function addAuthPortals(root, flags) {
+  const existing = PORTALS.filter((p) => existsSync(join(root, 'apps', p.name)));
+  if (existing.length) {
+    throw new CliError(`apps/${existing[0].name} already exists, and --auth writes complete apps. Move or delete it first, or add the screens to a new app: nestlaravel generate app web account --auth`);
+  }
+  await prepareServices(root, PORTALS.map((p) => p.port), flags);
+  log.step('Adding the customer and admin portals');
+  for (const p of PORTALS) {
+    const dir = join(root, 'apps', p.name);
+    writeAuthApp(root, dir, { ...webFiles(p.name, p.port), 'project.json': projectJson(p.name, 'web', p.port) }, p);
+    // A PHP gateway also lets the portals call it.
+    if (!isNative(backendOf(root))) allowOrigins(root, p.port);
+    recordClient(root, { name: p.name, kind: 'portal', stack: 'next', port: p.port });
+  }
+  addWorkspaces(root, PORTALS.map((p) => `apps/${p.name}`));
+  await npmInstall(root, flags);
+
+  log.ok('Portals added with sign-in, account, media and notification screens.');
+  log.cmd('npx nestlaravel dev');
+  log.info(c.dim('  customer-portal → http://localhost:3000   admin-portal → http://localhost:3001'));
+  log.info(c.dim('  The admin portal needs the "admin" role; apps/auth-service/README.md shows how to grant it.'));
 }
 
 // ---------------------------------------------------------------------------------------------------
@@ -149,8 +177,8 @@ const webFiles = (name, port) => ({
     version: '0.1.0',
     private: true,
     scripts: { dev: `next dev -p ${port}`, build: 'next build', start: `next start -p ${port}`, lint: 'eslint' },
-    dependencies: { next: '16.4.2', react: '19.2.8', 'react-dom': '19.2.8' },
-    devDependencies: { '@types/node': '^20', '@types/react': '^19', '@types/react-dom': '^19', eslint: '^9', 'eslint-config-next': '16.4.2', typescript: '^5' },
+    dependencies: { next: '16.4.6', react: '19.2.8', 'react-dom': '19.2.8' },
+    devDependencies: { '@types/node': '^20', '@types/react': '^19', '@types/react-dom': '^19', eslint: '^9', 'eslint-config-next': '16.4.6', typescript: '^5' },
   }),
   'tsconfig.json': json({
     compilerOptions: {
@@ -311,9 +339,12 @@ export async function generateApp(root, kind, nameInput, flags = {}) {
   if (!APP_KINDS[kind]) throw new CliError(`Unknown app type "${kind}". Available: web, mobile`);
   const name = validateName(nameInput ?? kind, { kind: 'app name', allowReserved: true });
   const dir = join(root, 'apps', name);
+  if (flags.auth && kind !== 'web') throw new CliError('--auth is available for web apps and portals only.');
+  if (flags.auth && existsSync(dir)) throw new CliError(`apps/${name} already exists, and --auth writes a complete app. Use another name.`);
   if (existsSync(dir) && !flags.force) throw new CliError(`apps/${name} already exists. Pass --force to write the missing files.`);
 
   const port = pickPort(root, kind, flags.port);
+  if (flags.auth) await prepareServices(root, [port], flags);
   log.step(`Creating apps/${name} (${kind === 'web' ? 'Next.js' : 'Flutter'}, port ${port})`);
   ensureDir(dir);
 
@@ -328,12 +359,16 @@ export async function generateApp(root, kind, nameInput, flags = {}) {
   }
 
   const files = { ...(kind === 'web' ? webFiles(name, port) : mobileFiles(name)), 'project.json': projectJson(name, kind, port) };
-  for (const [rel, content] of Object.entries(files)) {
+  if (flags.auth) {
+    writeAuthApp(root, dir, files, { title: name });
+    pointEmailLinks(root, port);
+  }
+  for (const [rel, content] of Object.entries(flags.auth ? {} : files)) {
     writeIfAbsent(join(dir, rel), content, { overwrite: kind === 'mobile' && /^(lib|test)\/|^pubspec\.yaml$/.test(rel) });
   }
 
   // Browser-served clients need their origin on the gateway's CORS list (the Flutter dev server is web).
-  const cors = allowOrigins(root, port);
+  const cors = isNative(backendOf(root)) ? [] : allowOrigins(root, port);
   recordClient(root, { name, kind, stack: APP_KINDS[kind].stack, port });
 
   if (kind === 'web') {

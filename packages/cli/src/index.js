@@ -1,5 +1,5 @@
 import { parseArgs } from './args.js';
-import { backendOf, requirePhp } from './backends.js';
+import { backendOf, BACKENDS, isNative, requirePhp } from './backends.js';
 import { add, ADD_HELP } from './commands/add.js';
 import { create, CREATE_HELP } from './commands/create.js';
 import { update, UPDATE_HELP } from './commands/update.js';
@@ -10,7 +10,7 @@ import { generateApp } from './generators/app.js';
 import { generateEvent } from './generators/event.js';
 import { generateKafkaEvent, generateKafkaTopic } from './generators/kafka.js';
 import { generateService } from './generators/service.js';
-import { generateGoService } from './generators/go-service.js';
+import { generateNativeService } from './generators/native-service.js';
 import { c, CliError, log } from './ui.js';
 import { FRAMEWORK_VERSION, RUNTIME } from './versions.js';
 import { findWorkspace, requireWorkspace } from './workspace.js';
@@ -22,13 +22,13 @@ ${c.bold('Usage')}  nestlaravel <command> [options]
 
 ${c.bold('Project')}
   create <name>                       Create a new workspace         (--backend php|rust|go)
-  generate service <name>             New microservice                (--lang php|go; wired into the gateway)
+  generate service <name>             New microservice in your backend's language, wired into the gateway
   generate event <type>               Schema-governed event           (--service <svc> [--version N])
   generate kafka-event <type>         Plain domain event              (--service <svc> [--consumer])
   generate kafka-topic <name>         Register a Kafka topic          (--service <svc> [--create])
   generate app web|mobile [name]      Next.js or Flutter client      (Nx serve target, gateway URL, CORS)
   add auth|media|notifications        Ready-made services for any backend (Docker)
-  add portals                         Add the Next.js customer + admin portals
+  add portals [--auth]                Add the Next.js customer + admin portals (--auth: full account screens)
   add tenancy                         Install the multi-tenancy package
 
 ${c.bold('Develop')}
@@ -49,7 +49,8 @@ ${c.bold('Maintain')}
   doctor                              Check Node/PHP/Composer/Docker and workspace apps
   update                              Upgrade the workspace safely   (--dry-run first)
 
-Rust and Go backends (beta) support create, add auth|media|notifications, dev, test, lint, build and doctor.
+Rust and Go backends (beta) support create, generate service, add auth|media|notifications, dev, test, lint, build
+and doctor.
 Run "nestlaravel <command> --help" for details. Requires Node >= ${RUNTIME.node.min}, PHP >= ${RUNTIME.php.min}, Composer >= ${RUNTIME.composer.min}.
 `;
 
@@ -57,10 +58,12 @@ const GENERATE_HELP = `
 Usage: nestlaravel generate <generator> <name> [options]
 
   service <name> [--lang php|go] [--port N] [--force] [--skip-install]
+      Written in the backend's language (PHP, Go or Rust). --lang go is an extra option for PHP workspaces.
   event <domain.entity.action> --service <svc> [--version N] [--force]
   kafka-event <domain.entity.action> --service <svc> [--consumer] [--force]
   kafka-topic <name> --service <svc> [--create] [--partitions N]
-  app <web|mobile> [name] [--port N] [--force] [--skip-install]
+  app <web|mobile> [name] [--port N] [--auth] [--force] [--skip-install]
+      --auth (web): sign-in, account, media and notification screens on the platform services. Any backend.
 
 Aliases: g, gen. Service names are lowercase (e.g. payments); "users" works too.
 `;
@@ -90,23 +93,27 @@ export async function main(argv) {
     case 'generate':
     case 'gen':
     case 'g': {
-      const { positionals, flags } = parseArgs(rest, { boolean: ['force', 'consumer', 'create', 'skip-install', 'help'], alias: { h: 'help' } });
+      const { positionals, flags } = parseArgs(rest, { boolean: ['force', 'consumer', 'create', 'skip-install', 'auth', 'help'], alias: { h: 'help' } });
       const [what, name] = positionals;
       if (flags.help || !what) {
         console.log(GENERATE_HELP);
         return 0;
       }
       const root = requireWorkspace();
-      requirePhp(root, `generate ${what}`);
+      const backend = backendOf(root);
+      // Services are written in the workspace's language; the event and app generators are PHP only.
+      if (what !== 'service' && !(what === 'app' && flags.auth)) requirePhp(root, `generate ${what}`);
       if (!name && what !== 'app') throw new CliError(`Missing name. Example: nestlaravel generate ${what} ${what === 'service' ? 'payments' : what === 'event' || what === 'kafka-event' ? 'user.created --service users' : 'user-events --service users'}`);
       if (what === 'app') {
         const [, kind, appName] = positionals;
         if (!kind) throw new CliError('Missing app type. Example: nestlaravel generate app mobile');
         await generateApp(root, kind, appName, flags);
       } else if (what === 'service') {
-        const lang = flags.lang ?? 'php';
-        if (lang !== 'php' && lang !== 'go') throw new CliError('--lang must be php or go.');
-        await (lang === 'go' ? generateGoService : generateService)(root, name, flags);
+        const lang = flags.lang ?? backend;
+        if (isNative(backend) && lang !== backend) throw new CliError(`This workspace is ${BACKENDS[backend].label}: its services are too (drop --lang).`);
+        if (lang !== 'php' && lang !== backend && lang !== 'go') throw new CliError('--lang must be php or go.');
+        if (lang === 'php') await generateService(root, name, flags);
+        else await generateNativeService(root, name, flags, lang);
       }
       else if (what === 'event') await generateEvent(root, name, flags);
       else if (what === 'kafka-event') await generateKafkaEvent(root, name, flags);

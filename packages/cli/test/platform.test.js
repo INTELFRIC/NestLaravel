@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import { composeFile, newKeyPair, withDependencies, writeEnvFiles } from '../src/generators/platform.js';
+import { composeFile, languageOf, newKeyPair, withDependencies, writeEnvFiles } from '../src/generators/platform.js';
 import { getEnv } from '../src/secrets.js';
 
 const dirs = [];
@@ -49,4 +49,24 @@ test('compose: own database per service, a worker for notifications only', () =>
   assert.match(file, /^ {2}auth-db:$/m);
   assert.match(file, /^ {2}notifications-worker:$/m);
   assert.doesNotMatch(file, /media/);
+});
+
+test('Rust and Go services build their own images on the shared network', () => {
+  const services = [{ name: 'auth', port: 8101 }, { name: 'media', port: 8102 }, { name: 'notifications', port: 8103 }];
+  for (const language of ['rust', 'go']) {
+    const file = composeFile(services, language);
+    assert.match(file, new RegExp(`platform-${language}\\.Dockerfile`));
+    assert.doesNotMatch(file, /queue:work/);
+    assert.match(file, /^networks:\n {2}default:\n {4}name: \$\{COMPOSE_PROJECT_NAME:-nestlaravel\}-platform$/m);
+  }
+});
+
+test('the language of an installed service is read from its files', () => {
+  const root = mkdtempSync(join(tmpdir(), 'nl-language-'));
+  dirs.push(root);
+  assert.equal(languageOf(root), 'rust');
+  writeFileSync(join(root, 'go.mod'), '');
+  assert.equal(languageOf(root), 'go');
+  writeFileSync(join(root, 'composer.json'), '{}');
+  assert.equal(languageOf(root), 'php');
 });

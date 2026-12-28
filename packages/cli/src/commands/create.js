@@ -7,6 +7,8 @@ import { parseArgs } from '../args.js';
 import { appCommand, BACKENDS, isNative } from '../backends.js';
 import { scaffoldNative } from './create-native.js';
 import { addPlatformServices, withDependencies } from '../generators/platform.js';
+import { addPortals } from '../generators/app.js';
+import { AUTH_SERVICES } from '../generators/portal-auth.js';
 import { checkRequirements, printRequirements } from '../doctor.js';
 import { run, capture, nx } from '../exec.js';
 import { copyTree, ensureDir, isEmptyDir, render, templatesDir, writeIfAbsent } from '../fsx.js';
@@ -44,9 +46,11 @@ Creates a new NestLaravel workspace (Nx + Laravel gateway).
 
 Options:
   --backend <php|rust|go>    Laravel framework for the gateway (asked when omitted in a terminal; default: php)
-                             rust and go are beta: gateway only, no microservices, Kafka kit or portals
+                             rust and go are beta: no event generators or tenancy, and portals only with --auth
   --db <sqlite|pgsql|mysql>  Database for the gateway on the host (default: pgsql)
   --with-portals             Include the Next.js customer/admin portals
+  --auth                     Portals with sign-in, account, media and notification screens (implies
+                             --with-portals and --with auth,media,notifications; any backend)
   --with <list>              Platform services, comma separated: auth, media, notifications (any backend)
   --migrate                  Run migrations and seed roles after install
                              (with --db pgsql and Docker running, starts the project's Postgres container first)
@@ -79,7 +83,7 @@ async function chooseBackend(flags) {
 
 export async function create(argv) {
   const { positionals, flags } = parseArgs(argv, {
-    boolean: ['yes', 'skip-install', 'skip-git', 'skip-validate', 'skip-checks', 'with-portals', 'migrate', 'help'],
+    boolean: ['yes', 'skip-install', 'skip-git', 'skip-validate', 'skip-checks', 'with-portals', 'auth', 'migrate', 'help'],
     alias: { y: 'yes', h: 'help' },
   });
   if (flags.help) return void console.log(CREATE_HELP);
@@ -94,12 +98,13 @@ export async function create(argv) {
   log.info(`\n${c.bold('NestLaravel')} ${FRAMEWORK_VERSION} — creating ${c.cyan(name)}\n`);
 
   // Validated before anything is written.
-  const platform = flags.with === undefined ? [] : withDependencies(String(flags.with).split(','));
+  const requested = [...(flags.with === undefined ? [] : String(flags.with).split(',')), ...(flags.auth ? AUTH_SERVICES : [])];
+  const platform = requested.length ? withDependencies(requested) : [];
 
   const backend = await chooseBackend(flags);
   const native = isNative(backend);
-  if (native && flags['with-portals']) {
-    throw new CliError(`--with-portals needs the PHP backend (the portals use its auth API). Laravel ${BACKENDS[backend].label} includes its own Inertia + React frontend.`);
+  if (native && flags['with-portals'] && !flags.auth) {
+    throw new CliError(`--with-portals needs the PHP backend (the plain portals use its auth API); add --auth for portals on the auth service. Laravel ${BACKENDS[backend].label} includes its own Inertia + React frontend.`);
   }
   if (native && flags['skip-install']) log.warn('--skip-install has no effect on apps/api: "laravel new" always installs its dependencies.');
 
@@ -138,7 +143,8 @@ export async function create(argv) {
     copyTree(join(tpl, 'workspace'), root);
     copyTree(join(tpl, 'service-template'), join(root, '.nestlaravel', 'service-template'));
   }
-  if (flags['with-portals']) copyTree(join(tpl, 'optional', 'portals'), root);
+  const plainPortals = flags['with-portals'] && !flags.auth;
+  if (plainPortals) copyTree(join(tpl, 'optional', 'portals'), root);
 
   const vars = { name, version: FRAMEWORK_VERSION };
   const files = join(tpl, 'project-files');
@@ -163,7 +169,7 @@ export async function create(argv) {
     engines: { node: `>=${RUNTIME.node.min}` },
     devDependencies: { nestlaravel: cliSpec, nx: RUNTIME.nx },
   };
-  if (flags['with-portals']) pkg.workspaces = ['apps/customer-portal', 'apps/admin-portal', 'packages/api-client'];
+  if (plainPortals) pkg.workspaces = ['apps/customer-portal', 'apps/admin-portal', 'packages/api-client'];
   writeFileSync(join(root, 'package.json'), `${JSON.stringify(pkg, null, 2)}\n`);
 
   writeManifest(root, {
@@ -172,7 +178,7 @@ export async function create(argv) {
     name,
     backend,
     database: db,
-    portals: Boolean(flags['with-portals']),
+    portals: Boolean(plainPortals),
     services: [],
     features: [],
   });
@@ -259,6 +265,7 @@ export async function create(argv) {
   }
 
   if (platform.length) await addPlatformServices(root, platform, flags);
+  if (flags.auth) await addPortals(root, flags);
 
   // git
   if (!flags['skip-git'] && capture('git', ['--version'])) {

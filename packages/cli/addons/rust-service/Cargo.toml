@@ -1,0 +1,29 @@
+[package]
+name = "service"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[features]
+# Kafka needs librdkafka, which is compiled from source (Linux and macOS; the Docker image enables it).
+kafka = ["dep:rdkafka"]
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+dotenvy = "0.15"
+hex = "0.4"
+hmac = "0.12"
+rdkafka = { version = "0.39", features = ["ssl", "sasl"], optional = true }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio", "tls-rustls-ring-webpki", "postgres", "chrono", "json", "macros"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal", "net", "time", "sync"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json"] }
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+strip = true

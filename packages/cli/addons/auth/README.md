@@ -11,6 +11,8 @@ Accounts and sign-in for your app. Base URL in development: `http://localhost:81
 | `POST /auth/reset-password` | `token`, `password` | |
 | `POST /auth/verify-email` | `token` | |
 | `GET /auth/me` | | access token |
+| `PUT /auth/me` | `name`, `email`, and `password` when the email changes | access token |
+| `DELETE /auth/me` | `password` | access token |
 | `POST /auth/logout` | | access token |
 | `POST /auth/email/resend` | | access token |
 | `POST /auth/change-password` | `current_password`, `password` | access token |

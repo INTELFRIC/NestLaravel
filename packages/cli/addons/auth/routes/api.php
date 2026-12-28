@@ -18,6 +18,8 @@ Route::prefix('auth')->group(function () {
 
     Route::middleware(['token', 'throttle:60,1'])->group(function () {
         Route::get('me', [AuthController::class, 'me']);
+        Route::put('me', [AuthController::class, 'updateProfile']);
+        Route::delete('me', [AuthController::class, 'deleteAccount']);
         Route::post('logout', [AuthController::class, 'logout']);
         Route::post('email/resend', [AuthController::class, 'resendVerification']);
         Route::post('change-password', [AuthController::class, 'changePassword']);

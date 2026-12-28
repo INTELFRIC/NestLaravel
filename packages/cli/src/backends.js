@@ -6,8 +6,8 @@ import { MANIFEST } from './versions.js';
 /** The gateway in apps/api can be any of the Laravel frameworks. PHP carries the whole NestLaravel platform. */
 export const BACKENDS = {
   php: { label: 'PHP', title: 'Laravel PHP (stable; microservices, Kafka, portals)' },
-  rust: { label: 'Rust', title: 'Laravel Rust (beta; gateway only)' },
-  go: { label: 'Go', title: 'Laravel Go (beta; gateway only)' },
+  rust: { label: 'Rust', title: 'Laravel Rust (beta; app, services and microservices in Rust)' },
+  go: { label: 'Go', title: 'Laravel Go (beta; app, services and microservices in Go)' },
 };
 
 /** Workspaces created before the choice existed have no `backend` key: they are PHP. */
@@ -24,7 +24,7 @@ export function requirePhp(root, feature) {
   if (!isNative(backend)) return;
   throw new CliError(
     `"${feature}" needs the PHP backend. This workspace uses Laravel ${BACKENDS[backend].label}, ` +
-      'which does not have the NestLaravel Kafka kit, service generator or portal API.',
+      'which does not have the NestLaravel PHP Kafka kit or portal API.',
   );
 }
 

@@ -5,6 +5,25 @@ and the [Keep a Changelog](https://keepachangelog.com/) format. Upgrade instruct
 
 ## [Unreleased]
 
+## [1.5.0] — One language per project, and portals with accounts
+
+### Added
+
+- `--auth` on `create`, `add portals` and `generate app web`: Next.js apps with sign-in, two-factor, password reset, email confirmation, account settings, a media library and a notification inbox, on the platform services. Works with PHP, Rust and Go.
+- Auth service: `PUT /auth/me` (change name and email; a new email needs the password) and `DELETE /auth/me`.
+- Platform services in Rust and Go. `add auth|media|notifications` now copies the services in the workspace's language; all three versions expose the same endpoints.
+- `generate service <name>` in Rust and Go workspaces creates a microservice in that language. The first one adds a gateway to `apps/api` that checks the user's access token, signs the request and forwards it to `/api/v1/<name>`.
+
+### Changed
+
+- Rust and Go workspaces that already have PHP platform services keep them. To switch one, delete `apps/<name>-service` and its database volume, then run `add <name>` again. Accounts do not carry over.
+
+### Fixed
+
+- Portals and web apps used Next.js 16.4.2, which has published security advisories; they now use 16.4.6.
+- Go services: the first event on a new topic was not delivered when the broker had to create the topic, and after five attempts was marked failed.
+- Generated services: the outbox and consumer containers could start before the database tables existed.
+
 ## [1.4.2] — Kafka operations commands on the gateway
 
 ### Fixed

@@ -22,11 +22,16 @@ Framework docs: https://laravel.com/{{backend}}/docs. Node.js {{node}} is requir
 
 ## Ready-made services
 
-`npx nestlaravel add auth media notifications` adds them (Docker), with a client in `apps/api`.
+`npx nestlaravel add auth media notifications` adds them (Docker), written in {{label}}, with a client in `apps/api`.
+
+## Microservices
+
+`npx nestlaravel generate service stock` creates a {{label}} service behind the gateway in `apps/api`, at
+`/api/v1/stock`. The auth service signs users in.
 
 ## What differs from the PHP backend
 
-The microservice generator, Kafka kit, multi-tenancy package and Next.js portals are PHP only.
+The event generators, multi-tenancy package, `production:check` and Next.js portals are PHP only.
 
 ## Security notes
 

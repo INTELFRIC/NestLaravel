@@ -6,7 +6,7 @@ import { appCommand, backendOf, isNative } from '../backends.js';
 import { capture, nx, run } from '../exec.js';
 import { c, CliError, log } from '../ui.js';
 import { COMPOSE_FILE } from '../generators/platform.js';
-import { ensureGoDatabases } from '../generators/go-service.js';
+import { ensureServiceDatabases } from '../generators/native-service.js';
 import { getEnv } from '../secrets.js';
 import { readManifest, requireWorkspace } from '../workspace.js';
 
@@ -252,7 +252,7 @@ export async function dev(argv) {
       log.step(isNative(backendOf(root)) ? 'Starting infrastructure (database and Redis)' : 'Starting infrastructure (Postgres, Redis, Kafka KRaft)');
       await run('docker', ['compose', '-f', 'docker-compose.infra.yml', 'up', '-d', '--wait'], { cwd: root });
       log.ok('Infrastructure is healthy');
-      await ensureGoDatabases(root);
+      await ensureServiceDatabases(root);
       if (existsSync(join(root, COMPOSE_FILE))) {
         log.step('Starting platform services (the first build takes a few minutes)');
         await run('docker', ['compose', '-f', COMPOSE_FILE, 'up', '-d', '--build', '--wait'], { cwd: root });

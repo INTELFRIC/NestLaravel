@@ -48,7 +48,9 @@ func NewWriter(c config.Config) (*kafka.Writer, error) {
 		Balancer:               &kafka.CRC32Balancer{},
 		RequiredAcks:           kafka.RequireAll,
 		BatchTimeout:           10 * time.Millisecond,
-		AllowAutoTopicCreation: c.Env == "local",
+		// As the PHP producer (librdkafka) does: the broker decides whether the topic may be created, and
+		// production brokers turn that off and provision topics themselves.
+		AllowAutoTopicCreation: true,
 		Transport:              &kafka.Transport{TLS: secure, SASL: mechanism},
 	}, nil
 }

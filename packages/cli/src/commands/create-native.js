@@ -106,7 +106,8 @@ x-app: &app
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: 8000
 ${databaseLine}
-      REDIS_URL: redis://:\${REDIS_PASSWORD}@redis:6379${storage}
+      REDIS_URL: redis://:\${REDIS_PASSWORD}@redis:6379
+      # @nestlaravel:gateway-env (per-service signing secrets are appended here)${storage}
   networks: [internal]
   restart: unless-stopped
   stop_grace_period: 40s
@@ -130,6 +131,9 @@ services:
     command: ["sh", "-c", "while true; do ${binary} schedule:run; sleep 60; done"]
     healthcheck:
       disable: true
+
+  # ---- INTERNAL: microservices (added by "nestlaravel generate service") ----
+  # @nestlaravel:services
 ${db === 'sqlite' ? '\nvolumes:\n  app_storage:\n' : ''}`;
 }
 

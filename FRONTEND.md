@@ -21,6 +21,31 @@ is installed; `dev` skips a Flutter client (with a hint) when it is not. For a p
 
 For any other stack, create the app with that framework's own tool and connect it with the five steps below.
 
+## Portals with accounts, media and notifications
+
+```bash
+npx nestlaravel create shop --backend rust --auth   # new project
+npx nestlaravel add portals --auth                  # existing project, without portals yet
+npx nestlaravel generate app web account --auth     # one extra app with the same screens
+npx nestlaravel dev
+```
+
+`--auth` adds the [auth, media and notifications services](CLI.md#platform-services) if they are missing and writes
+complete Next.js apps on top of them. It works with PHP, Rust and Go projects.
+
+| Area | Screens |
+|---|---|
+| Account | Sign in (with two-factor and recovery codes), register, forgot and reset password, email confirmation |
+| Settings | Profile, delete account, password, two-factor, sessions, notification preferences, light and dark appearance |
+| Media | Upload, thumbnails, download, private and public files, share links, delete |
+| Notifications | Inbox with unread count, mark as read |
+
+- The customer portal (:3000) lets anyone register. The admin portal (:3001) has no registration and only admits users with
+  the `admin` role (see `apps/auth-service/README.md`). The screen check is a convenience: your API must check roles itself.
+- The apps call the three services directly and do not use the gateway's own login.
+- The access token is kept in memory and the refresh token in `localStorage`, so do not load third-party scripts on them.
+- The code is yours; `nestlaravel update` does not change it.
+
 ## Pick your client type
 
 | Type | Runs on | Good choices | Section |

@@ -79,20 +79,20 @@
 <section id="backends" aria-labelledby="h-be">
   <div class="wrap">
     <h2 class="title" id="h-be">PHP, Rust or Go</h2>
-    <p class="sub">Choose the gateway&rsquo;s language when you create a project, add ready-made services to any of them, and write microservices in Go behind the PHP gateway. New in 1.4.0.</p>
+    <p class="sub">Choose a language when you create a project. The app, the ready-made services and every microservice you generate are written in it.</p>
     <div class="grid">
       <div class="card reveal"><h3>Choose a backend</h3>
         <p><code>create</code> asks which one you want. PHP is the default and has the full feature set. Rust and Go use Laravel&rsquo;s official starters, which are in beta, and need no PHP.</p>
         <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel create my-project --backend go</code></pre></div>
         <p><a href="/docs/cli.html#backends">What each backend includes &rarr;</a></p></div>
       <div class="card reveal"><h3>Add ready-made services</h3>
-        <p>Authentication, media and notifications, each with its own database. They run in Docker and your backend calls them over HTTP with the included client.</p>
+        <p>Authentication, media and notifications in your project&rsquo;s language, each with its own database. They run in Docker and your backend calls them over HTTP with the included client.</p>
         <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel add auth media notifications</code></pre></div>
         <p><a href="/docs/cli.html#platform-services">Platform services &rarr;</a></p></div>
-      <div class="card reveal"><h3>Go microservices</h3>
-        <p>For PHP projects on Postgres: signed gateway calls, outbox, inbox and dead-letter topics, using the same event format as PHP services. Sagas, schema registry, metrics and tracing are not included.</p>
-        <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel generate service stock --lang go</code></pre></div>
-        <p><a href="/docs/cli.html#go-microservices">Go microservices &rarr;</a></p></div>
+      <div class="card reveal"><h3>Microservices</h3>
+        <p>Behind your gateway: signed calls, outbox, inbox and dead-letter topics, with one event format across PHP, Rust and Go. Rust and Go services do not include sagas, a schema registry, metrics or tracing.</p>
+        <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel generate service stock</code></pre></div>
+        <p><a href="/docs/cli.html#rust-and-go-microservices">Rust and Go microservices &rarr;</a></p></div>
     </div>
   </div>
 </section>
@@ -384,9 +384,10 @@ KAFKA_SECURITY_PROTOCOL=plaintext</code></pre></div></div>
       <tbody>
         <tr><td><code>npx nestlaravel create my-project</code></td><td>New workspace with gateway, Kafka kit, secrets and validation</td></tr>
         <tr><td><code>npx nestlaravel generate service users</code></td><td>New Laravel microservice wired into gateway, Nx and Docker</td></tr>
-        <tr><td><code>npx nestlaravel create my-project --backend rust|go</code></td><td>Workspace with a Rust or Go gateway (beta starters)</td></tr>
-        <tr><td><code>npx nestlaravel add auth|media|notifications</code></td><td>Ready-made service in Docker, with a client for your backend</td></tr>
-        <tr><td><code>npx nestlaravel generate service stock --lang go</code></td><td>Go microservice behind the PHP gateway</td></tr>
+        <tr><td><code>npx nestlaravel create my-project --backend rust|go</code></td><td>Workspace in Rust or Go (beta starters)</td></tr>
+        <tr><td><code>npx nestlaravel add auth|media|notifications</code></td><td>Ready-made service in your language, with a client</td></tr>
+        <tr><td><code>npx nestlaravel add portals --auth</code></td><td>Portals with sign-in, account, media and notification screens</td></tr>
+        <tr><td><code>npx nestlaravel generate service stock --lang go</code></td><td>Go microservice in a PHP project</td></tr>
         <tr><td><code>npx nestlaravel generate kafka-topic|kafka-event</code></td><td>Register a topic / create a domain event (and consumer)</td></tr>
         <tr><td><code>npx nestlaravel generate event order.created --service orders --version 1</code></td><td>Schema-governed event, registered for validation (a new version is a new class)</td></tr>
         <tr><td><code>npx nestlaravel production:check</code></td><td>PASS / WARN / FAIL audit of the effective configuration (exit 1 on FAIL)</td></tr>

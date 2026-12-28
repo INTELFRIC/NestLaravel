@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController
@@ -90,6 +91,43 @@ class AuthController
     public function me(Request $request): JsonResponse
     {
         return response()->json(['data' => $this->currentUser($request)->profile()]);
+    }
+
+    /** A new email address needs the password: whoever controls the address can reset the password. */
+    public function updateProfile(Request $request): JsonResponse
+    {
+        $user = $this->currentUser($request);
+        $request->merge(['email' => strtolower((string) $request->input('email'))]);
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:100'],
+            'email' => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($user->id)],
+            'password' => ['nullable', 'string', 'max:200'],
+        ]);
+        $moved = $data['email'] !== $user->email;
+        abort_if($moved && ! Hash::check((string) ($data['password'] ?? ''), $user->password), 422, 'Enter your password to change the email address.');
+        $user->forceFill(['name' => $data['name'], 'email' => $data['email']]);
+        if ($moved) {
+            $user->email_verified_at = null;
+        }
+        $user->save();
+        if ($moved) {
+            // Links sent to the old address stop working.
+            DB::table('one_time_tokens')->where('user_id', $user->id)->delete();
+            $this->sendVerification($user);
+        }
+
+        return response()->json(['data' => $user->profile()]);
+    }
+
+    public function deleteAccount(Request $request): JsonResponse
+    {
+        $user = $this->currentUser($request);
+        $data = $request->validate(['password' => ['required', 'string', 'max:200']]);
+        abort_unless(Hash::check($data['password'], $user->password), 422, 'The password is wrong.');
+        // Sessions and link tokens go with the user (foreign keys cascade).
+        $user->delete();
+
+        return response()->json(null, 204);
     }
 
     public function forgotPassword(Request $request): JsonResponse

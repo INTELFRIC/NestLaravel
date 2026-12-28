@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { backendOf, isNative } from '../backends.js';
+import { backendOf } from '../backends.js';
 import { run } from '../exec.js';
 import { copyTree, editFile, ensureDir, templatesDir, writeIfAbsent } from '../fsx.js';
 import { appKey, getEnv, secret, setEnv } from '../secrets.js';
@@ -11,8 +11,9 @@ import { readManifest, toEnvName, writeManifest } from '../workspace.js';
 /**
  * `nestlaravel add auth|media|notifications`
  *
- * Ready-made services that work with every backend: they are copied into apps/<name>-service (yours to change),
- * run in Docker (docker-compose.services.yml), and are called over HTTP. apps/api gets a small client.
+ * Ready-made services, written in the workspace's language (PHP, Go or Rust) with one HTTP contract. They are
+ * copied into apps/<name>-service (yours to change), run in Docker (docker-compose.services.yml), and apps/api
+ * gets a small client.
  */
 export const PLATFORM = {
   auth: { port: 8101, needs: [] },
@@ -43,16 +44,23 @@ export function newKeyPair() {
 const appDir = (root, name) => join(root, 'apps', `${name}-service`);
 const read = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
-export function composeFile(services) {
+const dockerfile = (backend) => (backend === 'php' ? 'service.Dockerfile' : `platform-${backend}.Dockerfile`);
+
+export function composeFile(services, backend = 'php') {
+  const storage = backend === 'php' ? '/var/www/html/storage/app' : '/app/storage/app';
+  const worker =
+    backend === 'php'
+      ? '["php", "artisan", "queue:work", "--sleep=1", "--tries=3", "--max-time=3600"]'
+      : '["/app/service", "worker"]';
   const blocks = services.map(({ name, port }) => {
     const env = toEnvName(name);
-    const volume = name === 'media' ? '\n    volumes:\n      - media_files:/var/www/html/storage/app' : '';
+    const volume = name === 'media' ? `\n    volumes:\n      - media_files:${storage}` : '';
     const web = `  ${name}:
     <<: &${name}
       image: \${COMPOSE_PROJECT_NAME:-nestlaravel}/${name}-service:\${IMAGE_TAG:-dev}
       build:
         context: .
-        dockerfile: infrastructure/docker/service.Dockerfile
+        dockerfile: infrastructure/docker/${dockerfile(backend)}
         args:
           APP_DIR: apps/${name}-service
       env_file:
@@ -93,7 +101,7 @@ export function composeFile(services) {
     return `${web}
   notifications-worker:
     <<: *notifications
-    command: ["php", "artisan", "queue:work", "--sleep=1", "--tries=3", "--max-time=3600"]
+    command: ${worker}
     environment:
       <<: *notifications-env
       RUN_MIGRATIONS: "0"
@@ -122,6 +130,11 @@ ${blocks.join('\n')}
 
 volumes:
 ${volumes.join('\n')}
+
+# A fixed name, so that a gateway running in Docker can join this network.
+networks:
+  default:
+    name: \${COMPOSE_PROJECT_NAME:-nestlaravel}-platform
 `;
 }
 
@@ -189,19 +202,59 @@ function wireBackend(root, services) {
   }
 }
 
-function copyService(root, name) {
+/** Where the README of a service points at PHP files, name the file of the other languages. */
+const NOTES = {
+  go: {
+    'php artisan auth:role': '/app/service role',
+    'config/media.php': 'internal/media/config.go',
+    'config/notifications.php': 'internal/notifications/templates.go',
+  },
+  rust: {
+    'php artisan auth:role': '/app/service role',
+    'config/media.php': 'src/media.rs',
+    'config/notifications.php': 'src/notifications.rs',
+  },
+};
+
+/** The language an installed service is written in. */
+export const languageOf = (dir) => (existsSync(join(dir, 'composer.json')) ? 'php' : existsSync(join(dir, 'go.mod')) ? 'go' : 'rust');
+
+function copyService(root, name, backend) {
   const source = join(templatesDir(), 'addons');
   const dir = appDir(root, name);
-  copyTree(join(source, 'base'), dir);
-  copyTree(join(source, name), dir, { overwrite: true });
-  const example = `${read(join(dir, '.env.example')).trimEnd()}\n${read(join(dir, 'env.extra'))}`;
+  let example;
+  if (backend === 'php') {
+    copyTree(join(source, 'base'), dir);
+    copyTree(join(source, name), dir, { overwrite: true });
+    example = `${read(join(dir, '.env.example')).trimEnd()}\n${read(join(dir, 'env.extra'))}`;
+  } else {
+    copyTree(join(source, `platform-${backend}`, 'base'), dir);
+    copyTree(join(source, `platform-${backend}`, name), dir, { overwrite: true });
+    // Same settings and endpoints as the PHP version, so these two files are shared with it.
+    example = `${read(join(source, 'base', '.env.example')).trimEnd()}\n${read(join(source, name, 'env.extra'))}`;
+    let readme = read(join(source, name, 'README.md'));
+    for (const [from, to] of Object.entries(NOTES[backend])) readme = readme.replaceAll(from, to);
+    writeFileSync(join(dir, 'README.md'), readme);
+  }
   writeFileSync(join(dir, '.env.example'), example);
   writeFileSync(join(dir, MARKER), `${name}\n`);
 }
 
+/** The Nx project, so that "test" covers the service. */
+function projectFile(name, backend) {
+  const command = { php: 'php artisan test', go: 'go test ./...', rust: 'cargo test' }[backend];
+  return {
+    name: `${name}-service`,
+    $schema: '../../node_modules/nx/schemas/project-schema.json',
+    projectType: 'application',
+    tags: ['type:platform-service'],
+    targets: { test: { executor: 'nx:run-commands', options: { command, cwd: `apps/${name}-service` } } },
+  };
+}
+
 export async function addPlatformServices(root, names, flags = {}) {
   const manifest = readManifest(root);
-  const native = isNative(backendOf(root));
+  const backend = backendOf(root);
   const installed = manifest.platform ?? [];
   const added = [];
 
@@ -214,22 +267,26 @@ export async function addPlatformServices(root, names, flags = {}) {
   }
 
   for (const name of wanted) {
-    if (existsSync(appDir(root, name))) continue;
-    log.step(`Adding apps/${name}-service`);
-    copyService(root, name);
-    if (!native) {
-      // PHP workspaces run the service's tests with everything else.
-      const project = {
-        name: `${name}-service`,
-        $schema: '../../node_modules/nx/schemas/project-schema.json',
-        projectType: 'application',
-        tags: ['type:platform-service'],
-        targets: { test: { executor: 'nx:run-commands', options: { command: 'php artisan test', cwd: `apps/${name}-service` } } },
-      };
-      writeFileSync(join(appDir(root, name), 'project.json'), `${JSON.stringify(project, null, 2)}\n`);
+    if (existsSync(appDir(root, name))) {
+      const language = languageOf(appDir(root, name));
+      if (language !== backend) {
+        log.warn(
+          `apps/${name}-service is the ${language} version, but this workspace uses ${backend}. To switch, run ` +
+            `"docker compose -f ${COMPOSE_FILE} down", delete apps/${name}-service and its ${name}_data volume ` +
+            `(this erases that service's data), then run "nestlaravel add ${name}" again.`,
+        );
+      }
+      continue;
     }
+    log.step(`Adding apps/${name}-service`);
+    copyService(root, name, backend);
+    writeFileSync(join(appDir(root, name), 'project.json'), `${JSON.stringify(projectFile(name, backend), null, 2)}\n`);
     added.push(name);
   }
+  // One Compose file builds all of them, so they must share a language.
+  const languages = new Set(Object.keys(PLATFORM).filter((n) => existsSync(appDir(root, n))).map((n) => languageOf(appDir(root, n))));
+  if (languages.size > 1) throw new CliError('The platform services in apps/ are written in different languages. Make them match the backend first.');
+  const [language = backend] = languages;
 
   const services = Object.keys(PLATFORM)
     .filter((n) => wanted.includes(n) || installed.some((s) => s.name === n))
@@ -237,13 +294,13 @@ export async function addPlatformServices(root, names, flags = {}) {
     .map((n) => installed.find((s) => s.name === n) ?? { name: n, port: PLATFORM[n].port });
 
   const docker = join(root, 'infrastructure', 'docker');
-  ensureDir(join(docker, 'services'));
+  ensureDir(language === 'php' ? join(docker, 'services') : docker);
   const workspaceDocker = join(templatesDir(), 'workspace', 'infrastructure', 'docker');
-  for (const file of ['nginx.conf', 'supervisord.conf', 'php.ini', 'entrypoint.sh']) {
+  for (const file of language === 'php' ? ['nginx.conf', 'supervisord.conf', 'php.ini', 'entrypoint.sh'] : []) {
     writeIfAbsent(join(docker, 'services', file), read(join(workspaceDocker, file)));
   }
-  writeIfAbsent(join(docker, 'service.Dockerfile'), read(join(templatesDir(), 'addons', 'docker', 'service.Dockerfile')));
-  writeFileSync(join(root, COMPOSE_FILE), composeFile(services));
+  writeIfAbsent(join(docker, dockerfile(language)), read(join(templatesDir(), 'addons', 'docker', dockerfile(language))));
+  writeFileSync(join(root, COMPOSE_FILE), composeFile(services, language));
   const ignore = join(root, '.dockerignore');
   if (!/^\*\*\/vendor$/m.test(read(ignore))) writeFileSync(ignore, `${read(ignore).trimEnd()}\n**/vendor\n`);
 
@@ -251,7 +308,7 @@ export async function addPlatformServices(root, names, flags = {}) {
   wireBackend(root, services);
   writeManifest(root, { ...manifest, platform: services });
 
-  if (!native && !flags['skip-install']) {
+  if (backend === 'php' && !flags['skip-install']) {
     for (const name of added) {
       log.step(`Installing PHP dependencies for ${name}-service`);
       await run('composer', ['install', '--no-interaction', '--prefer-dist', '--no-progress'], { cwd: appDir(root, name) });

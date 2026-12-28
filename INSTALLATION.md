@@ -42,7 +42,7 @@ Created without `--with-portals`? Add them later with `npx nestlaravel add porta
 
 Nothing is committed: `.env` files are git-ignored and never included in the npm package.
 
-### Rust or Go gateway (beta)
+### Rust or Go backend (beta)
 
 ```bash
 npx nestlaravel create my-project --backend rust    # Rust 1.99+
@@ -54,7 +54,7 @@ PHP and Composer are not required. See [CLI.md](CLI.md#backends) for the require
 ### Ready-made auth, media and notifications
 
 ```bash
-npx nestlaravel add auth media notifications    # any backend; needs Docker
+npx nestlaravel add auth media notifications    # in your backend's language; needs Docker
 ```
 
 See [CLI.md](CLI.md#platform-services).

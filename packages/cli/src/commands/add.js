@@ -13,22 +13,26 @@ export const ADD_HELP = `
 Usage: nestlaravel add <feature> [options]
 
 Features:
-  auth           Accounts, tokens, email verification, password reset, 2FA           (any backend)
-  media          Uploads, thumbnails, signed links, local or S3 storage             (any backend)
-  notifications  Email, SMS and in-app, with templates and preferences              (any backend)
-                 These run in Docker; several can be named at once. Run again to restore missing .env files.
+  auth           Accounts, tokens, email verification, password reset, 2FA
+  media          Uploads, thumbnails, signed links, local or S3 storage
+  notifications  Email, SMS and in-app, with templates and preferences
+                 Written in the language of your backend (PHP, Go or Rust) and run in Docker; several can be
+                 named at once. Run again to restore missing .env files.
   portals    The Next.js customer (:3000) and admin (:3001) portals, with CORS and an Nx "serve" target;
              "nestlaravel dev" then starts them with the API. (--skip-install skips npm install)
+             With --auth: complete sign-in, account, media and notification screens on the auth, media and
+             notifications services (added if missing). Works with every backend.
   tenancy    Optional multi-tenancy package (nestlaravel/tenancy): single-database tenant isolation for
              Eloquent, queued jobs, cache keys, storage paths and Kafka events.
 
 Options:
+  --auth             With "portals": the full account, media and notification screens
   --service <name>   Service(s) to install into (repeatable via comma list; "api" = gateway). Default: all services.
   --skip-install     Copy the package but do not run composer
 `;
 
 export async function add(argv) {
-  const { positionals, flags } = parseArgs(argv, { boolean: ['skip-install', 'help'], alias: { h: 'help' } });
+  const { positionals, flags } = parseArgs(argv, { boolean: ['skip-install', 'auth', 'help'], alias: { h: 'help' } });
   const feature = positionals[0];
   if (flags.help || !feature) return void console.log(ADD_HELP);
   const platform = Object.hasOwn(PLATFORM, feature);
@@ -38,7 +42,9 @@ export async function add(argv) {
 
   const root = requireWorkspace();
   if (platform) return addPlatformServices(root, positionals, flags);
-  requirePhp(root, `add ${feature}`);
+  if (flags.auth && feature !== 'portals') throw new CliError('--auth goes with "add portals". To add only the service: nestlaravel add auth');
+  // Portals with --auth use the platform services, which every backend has.
+  if (!(feature === 'portals' && flags.auth)) requirePhp(root, `add ${feature}`);
   if (feature === 'portals') return addPortals(root, flags);
   const manifest = readManifest(root);
 
