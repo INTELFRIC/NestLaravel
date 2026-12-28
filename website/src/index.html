@@ -26,12 +26,12 @@
 <section class="hero" id="home" aria-labelledby="h-hero">
   <div class="wrap hero-grid">
     <div>
-      <span class="eyebrow">Nx &middot; Laravel &middot; Apache Kafka</span>
+      <span class="eyebrow">Nx &middot; Laravel &middot; Apache Kafka &middot; PHP, Rust or Go</span>
       <h1 id="h-hero">Build scalable microservices with <em>NestLaravel</em>.</h1>
-      <p class="lead">NestLaravel brings together Nx, Laravel and Apache Kafka &mdash; organised with a NestJS-style modular architecture &mdash; into a structured development platform for building modular, scalable and event-driven backend systems &mdash; with web, desktop and mobile front ends on top.</p>
+      <p class="lead">NestLaravel brings together Nx, Laravel and Apache Kafka &mdash; organised with a NestJS-style modular architecture &mdash; into a structured development platform for building modular, scalable and event-driven backend systems &mdash; with web, desktop and mobile front ends on top. Build it in PHP, Rust or Go, with sign-in, media and notification services ready to use.</p>
       <div class="cta">
         <a class="btn btn-primary" href="/docs/installation.html">Get Started</a>
-        <a class="btn btn-ghost" href="/docs/introduction.html">Read Documentation</a>
+        <a class="btn btn-ghost" href="#guide">What&rsquo;s new in 1.5</a>
       </div>
       <div class="terminal" role="group" aria-label="Installation command">
         <div class="term-bar"><i></i><i></i><i></i><span>terminal</span></div>
@@ -75,24 +75,186 @@
   </div>
 </section>
 
+<!-- ================= GUIDE ================= -->
+<section id="guide" aria-labelledby="h-guide">
+  <div class="wrap">
+    <h2 class="title" id="h-guide">New in 1.5, and how to use it</h2>
+    <p class="sub">One language per project, account services in all three languages, microservices in Rust and Go, and portals that are ready to sign in to. Start with the line that matches you.</p>
+    <div class="split reveal">
+      <div><h3>Starting a new project</h3>
+        <p>One command gives you the app, the three services and two portals. You need Node.js, Docker and your language&rsquo;s toolchain.</p>
+        
+        <p>Use <code>--backend php</code>, <code>rust</code> or <code>go</code>, or leave it out and you are asked.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel@latest create shop --backend go --auth
+cd shop
+npx nestlaravel dev</code></pre></div></div>
+    </div>
+    <div class="split reveal">
+      <div><h3>Adding to a project you have</h3>
+        <p>Update the CLI in the project first, then add only what you need.</p>
+        
+        <p><code>add portals --auth</code> writes new apps. It stops if <code>apps/customer-portal</code> or <code>apps/admin-portal</code> already exists.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npm install -D nestlaravel@latest
+npx nestlaravel add auth media notifications
+npx nestlaravel add portals --auth</code></pre></div></div>
+    </div>
+    <div class="split reveal">
+      <div><h3>Just the screens, in one app</h3>
+        <p>Add the account, media and notification screens as an extra Next.js app, on the next free port.</p>
+        
+        <p>The code is yours to restyle and extend. <code>update</code> does not overwrite it.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel generate app web account --auth
+npx nestlaravel dev</code></pre></div></div>
+    </div>
+  </div>
+</section>
+
 <!-- ================= BACKENDS ================= -->
-<section id="backends" aria-labelledby="h-be">
+<section class="alt" id="backends" aria-labelledby="h-be">
   <div class="wrap">
     <h2 class="title" id="h-be">PHP, Rust or Go</h2>
-    <p class="sub">Choose a language when you create a project. The app, the ready-made services and every microservice you generate are written in it.</p>
+    <p class="sub">The language you choose is used for your app, the ready-made services and the services you generate. All three speak the same HTTP endpoints. <a href="/docs/cli.html#backends">What each backend includes</a>.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>You get</th><th>PHP</th><th>Rust (beta)</th><th>Go (beta)</th></tr></thead>
+      <tbody>
+        <tr><td>App in <code>apps/api</code></td><td>Laravel gateway</td><td>Laravel Rust starter</td><td>Laravel Go starter</td></tr>
+        <tr><td>Auth, media, notifications</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td><code>generate service</code></td><td>Yes (Go also, with <code>--lang go</code>)</td><td>Yes, in Rust</td><td>Yes, in Go</td></tr>
+        <tr><td>Portals with accounts (<code>--auth</code>)</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+        <tr><td>Event generators, tenancy, <code>production:check</code></td><td>Yes</td><td>No</td><td>No</td></tr>
+        <tr><td>Toolchain</td><td>PHP {{phpMin}}+, Composer</td><td>Rust {{rustMin}}+</td><td>Go {{goMin}}+</td></tr>
+      </tbody>
+    </table></div>
+  </div>
+</section>
+
+<!-- ================= SERVICES ================= -->
+<section id="services" aria-labelledby="h-svc">
+  <div class="wrap">
+    <h2 class="title" id="h-svc">Auth, media and notifications</h2>
+    <p class="sub">Three services with their own databases, copied into <code>apps/</code> and run in Docker. <code>media</code> and <code>notifications</code> need <code>auth</code>, which is added with them.</p>
+    <div class="table-wrap"><table>
+      <thead><tr><th>Service</th><th>Address in development</th><th>What it does</th></tr></thead>
+      <tbody>
+        <tr><td><code>auth</code></td><td><code>http://localhost:8101/api</code></td><td>Register, sign in, refresh tokens, email confirmation, password reset, two-factor, sessions, profile, account deletion, roles</td></tr>
+        <tr><td><code>media</code></td><td><code>http://localhost:8102/api</code></td><td>Uploads checked by content, thumbnails, private and public files, share links, local or S3 storage</td></tr>
+        <tr><td><code>notifications</code></td><td><code>http://localhost:8103/api</code></td><td>Email, SMS and in-app inbox, templates, preferences, retries, no duplicate sends</td></tr>
+      </tbody>
+    </table></div>
+    <h3>How a request flows</h3>
+    <ol class="steps">
+      <li><strong>The user signs in with <code>auth</code></strong> and receives an access token (15 minutes) and a refresh token (used once, then replaced).</li>
+      <li><strong>The browser or app sends the access token</strong> as <code>Authorization: Bearer &hellip;</code> to media, notifications and your backend.</li>
+      <li><strong>Your backend asks who it is</strong> with the client already placed in <code>apps/api</code>, and sends notifications or files on the user&rsquo;s behalf.</li>
+    </ol>
+    <h3>Call them from your backend</h3>
+    <div class="split">
+      <div><h3>PHP</h3><p class="sub">Resolve <code>Platform</code> from <code>app/Infrastructure/Platform/</code>.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>$platform = app(Platform::class);
+$user = $platform-&gt;user($request-&gt;bearerToken());
+
+$platform-&gt;notify([
+    'channels' =&gt; ['email', 'in_app'],
+    'user_id' =&gt; $user['id'],
+    'email' =&gt; $user['email'],
+    'template' =&gt; 'welcome',
+    'data' =&gt; ['name' =&gt; $user['name']],
+]);</code></pre></div></div>
+    </div>
+    <div class="split">
+      <div><h3>Rust</h3><p class="sub">Use the <code>platform</code> module in <code>src/platform.rs</code>.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>let Some(user) = platform::user(token).await? else {
+    // not signed in
+};
+
+platform::notify(json!({
+    "channels": ["email", "in_app"],
+    "user_id": user["id"],
+    "email": user["email"],
+    "template": "welcome",
+    "data": { "name": user["name"] }
+}))
+.await?;</code></pre></div></div>
+    </div>
+    <div class="split">
+      <div><h3>Go</h3><p class="sub">Use the <code>platform</code> package in <code>apps/api/platform/</code>.</p></div>
+      <div><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>user, err := platform.CurrentUser(ctx, token)
+if err != nil || user == nil {
+    return // not signed in
+}
+
+err = platform.Notify(ctx, platform.Message{
+    Channels: []string{"email", "in_app"},
+    UserID:   user.ID,
+    Email:    user.Email,
+    Template: "welcome",
+    Data:     map[string]any{"name": user.Name},
+})</code></pre></div></div>
+    </div>
+    <p class="sub">Email sent in development is caught at <code>http://localhost:8125</code>. Each service&rsquo;s <code>README.md</code> lists every endpoint. <a href="/docs/cli.html#platform-services">Platform services</a>.</p>
+  </div>
+</section>
+
+<!-- ================= PORTALS ================= -->
+<section class="alt" id="portals" aria-labelledby="h-portals">
+  <div class="wrap">
+    <h2 class="title" id="h-portals">Portals with accounts</h2>
+    <p class="sub">Next.js apps on top of the three services, in light and dark. <a href="/docs/frontend.html#portals-with-accounts-media-and-notifications">Read the guide</a>.</p>
     <div class="grid">
-      <div class="card reveal"><h3>Choose a backend</h3>
-        <p><code>create</code> asks which one you want. PHP is the default and has the full feature set. Rust and Go use Laravel&rsquo;s official starters, which are in beta, and need no PHP.</p>
-        <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel create my-project --backend go</code></pre></div>
-        <p><a href="/docs/cli.html#backends">What each backend includes &rarr;</a></p></div>
-      <div class="card reveal"><h3>Add ready-made services</h3>
-        <p>Authentication, media and notifications in your project&rsquo;s language, each with its own database. They run in Docker and your backend calls them over HTTP with the included client.</p>
-        <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel add auth media notifications</code></pre></div>
-        <p><a href="/docs/cli.html#platform-services">Platform services &rarr;</a></p></div>
-      <div class="card reveal"><h3>Microservices</h3>
-        <p>Behind your gateway: signed calls, outbox, inbox and dead-letter topics, with one event format across PHP, Rust and Go. Rust and Go services do not include sagas, a schema registry, metrics or tracing.</p>
-        <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel generate service stock</code></pre></div>
-        <p><a href="/docs/cli.html#rust-and-go-microservices">Rust and Go microservices &rarr;</a></p></div>
+      <div class="card reveal"><h3>Account</h3><p>Sign in with two-factor or a recovery code, register, forgot and reset password, confirm email.</p></div>
+      <div class="card reveal"><h3>Settings</h3><p>Profile, password, two-factor setup, sessions, notification choices, appearance, delete account.</p></div>
+      <div class="card reveal"><h3>Media</h3><p>Upload, thumbnails, download, share links and delete.</p></div>
+      <div class="card reveal"><h3>Notifications</h3><p>Inbox with an unread count, mark one or all as read.</p></div>
+    </div>
+    <h3>Use them</h3>
+    <ol class="steps">
+      <li><strong>Start everything</strong> and open <code>http://localhost:3000</code>. Create an account.<div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel dev</code></pre></div></li>
+      <li><strong>Confirm your email</strong> with the link in the development mailbox, <code>http://localhost:8125</code>.</li>
+      <li><strong>Make yourself an admin</strong> to use the admin portal on <code>http://localhost:3001</code>. Use the line for your language, then sign in again.<div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code># PHP
+docker compose -f docker-compose.services.yml exec auth php artisan auth:role you@example.com admin
+# Rust or Go
+docker compose -f docker-compose.services.yml exec auth /app/service role you@example.com admin</code></pre></div></li>
+    </ol>
+  </div>
+</section>
+
+<!-- ================= MICROSERVICES IN YOUR LANGUAGE ================= -->
+<section id="your-services" aria-labelledby="h-ys">
+  <div class="wrap split">
+    <div>
+      <h2 class="title" id="h-ys">Your own microservices</h2>
+      <p class="sub">One command creates a service with its own database, outbox, inbox and dead-letter topics, wired into the gateway, Nx, Docker and CI. It needs Postgres, the default.</p>
+      <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel generate service stock
+npx nestlaravel dev</code></pre></div>
+      <p>In a Rust or Go project the first service also adds a small gateway to <code>apps/api</code>, and the auth service if you do not have it. Callers use a token from <code>auth</code>:</p>
+      <div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>curl http://localhost:8000/api/v1/stock \
+  -H "Authorization: Bearer $ACCESS_TOKEN"</code></pre></div>
+      <p>In a PHP project the gateway and its own login work as before.</p>
+    </div>
+    <div>
+      <h3>Good to know</h3>
+      <ul>
+        <li>Services accept only requests the gateway signed, and are not published outside Docker.</li>
+        <li>To move events in development, set <code>KAFKA_ENABLED=true</code> in the service&rsquo;s <code>.env</code> and run <code>npx nx run stock-service:outbox</code>.</li>
+        <li>Rust event workers build <code>librdkafka</code>: on Windows, run them in Docker.</li>
+        <li>Rust and Go services do not include sagas, a schema registry, metrics or tracing.</li>
+      </ul>
+      <p><a href="/docs/cli.html#rust-and-go-microservices">Rust and Go microservices &rarr;</a></p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= TIPS ================= -->
+<section class="alt" id="tips" aria-labelledby="h-tips">
+  <div class="wrap">
+    <h2 class="title" id="h-tips">Before you go live, and when something is wrong</h2>
+    <div class="grid">
+      <div class="card reveal"><h3>Production settings</h3><p>Use a real SMTP provider, <code>APP_ENV=production</code>, your public URLs, <code>CORS_ALLOWED_ORIGINS</code> and <code>APP_FRONTEND_URL</code>. Put TLS in front and set <code>TRUSTED_PROXIES</code>.</p></div>
+      <div class="card reveal"><h3>Keys and secrets</h3><p><code>.env</code> files are not committed. After cloning, run <code>add auth</code> to create new ones. New signing keys sign everyone out.</p></div>
+      <div class="card reveal"><h3>A port is taken</h3><p>Set <code>AUTH_PORT</code>, <code>MEDIA_PORT</code> or <code>NOTIFICATIONS_PORT</code> in the root <code>.env</code> before adding portals, or update the URLs in their <code>.env.local</code> and in <code>apps/api/.env</code>.</p></div>
+      <div class="card reveal"><h3>Roles</h3><p>A portal hiding a screen is a convenience only. Check roles in your API.</p></div>
+      <div class="card reveal"><h3>Coming from 1.4</h3><p>Rust and Go projects keep their PHP services. To switch one, delete <code>apps/&lt;name&gt;-service</code> and its database volume, then add it again. <strong>This erases that service&rsquo;s data</strong>, accounts included.</p></div>
+      <div class="card reveal"><h3>Check your machine</h3><p><code>npx nestlaravel doctor</code> checks tools, versions and each app&rsquo;s setup.</p></div>
     </div>
   </div>
 </section>
@@ -148,9 +310,9 @@ Nx workspace
     <div>
       <h2 class="title" id="h-qs">Start building in minutes</h2>
       <ol class="steps">
-        <li><strong>Create a project</strong><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel create my-project</code></pre></div></li>
+        <li><strong>Create a project</strong> (add <code>--auth</code> for portals with accounts)<div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel create my-project</code></pre></div></li>
         <li><strong>Enter the workspace</strong><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>cd my-project</code></pre></div></li>
-        <li><strong>Add portals or a client (optional)</strong><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel add portals
+        <li><strong>Add portals or a client (optional)</strong><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel add portals --auth
 npx nestlaravel generate app web storefront</code></pre></div></li>
         <li><strong>Start everything</strong><div class="code"><button class="copy" type="button" aria-label="Copy">Copy</button><pre><code>npx nestlaravel dev</code></pre></div></li>
       </ol>
@@ -179,7 +341,10 @@ my-project is ready.</code></pre></div>
         <tr><td>Node.js</td><td>&ge; {{nodeMin}}</td><td>Tested on {{nodeTested}}</td></tr>
         <tr><td>npm</td><td>&ge; {{npmMin}}</td><td>Ships with Node.js</td></tr>
         <tr><td>PHP</td><td>&ge; {{phpMin}}</td><td>Tested on {{phpTested}}; extensions: {{phpExt}}</td></tr>
-        <tr><td>Composer</td><td>&ge; {{composerMin}}</td><td></td></tr>
+        <tr><td>Composer</td><td>&ge; {{composerMin}}</td><td>PHP projects only, like PHP</td></tr>
+        <tr><td>Rust</td><td>&ge; {{rustMin}}</td><td>Rust projects only</td></tr>
+        <tr><td>Go</td><td>&ge; {{goMin}}</td><td>Go projects, and Go services in PHP projects</td></tr>
+        <tr><td>Docker</td><td>Recent</td><td>Runs databases, Kafka and the auth, media and notification services</td></tr>
         <tr><td>Laravel / Nx</td><td>{{laravel}} / {{nx}}</td><td>Installed for you</td></tr>
         <tr><td>Rust or Go</td><td>Rust &ge; 1.99 / Go &ge; 1.27</td><td>Only if you choose that backend (or add a Go microservice). A Rust or Go backend needs no PHP or Composer; it needs a Laravel CLI with <code>--rust</code> / <code>--go</code> and Node.js ^22.18, ^24.11 or &ge; 26</td></tr>
         <tr><td>Database</td><td>PostgreSQL {{postgres}} (default), MySQL or SQLite</td><td>Postgres runs in Docker; <code>dev</code> migrates it on first start</td></tr>
@@ -383,7 +548,9 @@ KAFKA_SECURITY_PROTOCOL=plaintext</code></pre></div></div>
       <thead><tr><th>Command</th><th>Purpose</th></tr></thead>
       <tbody>
         <tr><td><code>npx nestlaravel create my-project</code></td><td>New workspace with gateway, Kafka kit, secrets and validation</td></tr>
-        <tr><td><code>npx nestlaravel generate service users</code></td><td>New Laravel microservice wired into gateway, Nx and Docker</td></tr>
+        <tr><td><code>npx nestlaravel generate service users</code></td><td>New microservice in your language, wired into gateway, Nx and Docker</td></tr>
+        <tr><td><code>npx nestlaravel create my-project --auth</code></td><td>Project with the three services and both portals</td></tr>
+        <tr><td><code>npx nestlaravel generate app web account --auth</code></td><td>One Next.js app with the account, media and notification screens</td></tr>
         <tr><td><code>npx nestlaravel create my-project --backend rust|go</code></td><td>Workspace in Rust or Go (beta starters)</td></tr>
         <tr><td><code>npx nestlaravel add auth|media|notifications</code></td><td>Ready-made service in your language, with a client</td></tr>
         <tr><td><code>npx nestlaravel add portals --auth</code></td><td>Portals with sign-in, account, media and notification screens</td></tr>
@@ -415,7 +582,7 @@ KAFKA_SECURITY_PROTOCOL=plaintext</code></pre></div></div>
     <div class="grid">
       <div class="card"><h3>Multiple microservices</h3><p>Generate services, register them on the gateway and call them.</p><p style="margin-top:10px"><a href="/docs/microservices.html">Open documentation</a></p></div>
       <div class="card"><h3>Kafka events</h3><p>Topics, events, consumers, retries and dead letters.</p><p style="margin-top:10px"><a href="/docs/kafka.html">Open documentation</a></p></div>
-      <div class="card"><h3>Authentication</h3><p>Sanctum tokens and role-based access on the gateway.</p><p style="margin-top:10px"><a href="/docs/authentication.html">Open documentation</a></p></div>
+      <div class="card"><h3>Authentication</h3><p>Sanctum on the PHP gateway, or the auth service with any backend.</p><p style="margin-top:10px"><a href="/docs/authentication.html">Open documentation</a></p></div>
       <div class="card"><h3>Docker deployment</h3><p>Compose stack and per-service images.</p><p style="margin-top:10px"><a href="/docs/docker.html">Open documentation</a></p></div>
       <div class="card"><h3>Production deployment</h3><p>Docker, Linux/VPS, optional Kubernetes and CI/CD.</p><p style="margin-top:10px"><a href="/docs/deployment.html">Open documentation</a></p></div>
       <div class="card"><h3>Web &amp; mobile apps</h3><p>Generate Next.js or Flutter clients from the CLI, or follow the steps for React, HTML/JS and more.</p><p style="margin-top:10px"><a href="/docs/frontend.html">Open documentation</a></p></div>
@@ -464,7 +631,10 @@ flutter create desktop --platforms windows,macos,linux</code></pre></div>
     <h2 class="title" id="h-new">What&rsquo;s new</h2>
     <p class="sub">Recent releases, in plain terms. Full details: <a href="/docs/changelog.html">changelog</a> and <a href="/docs/upgrading.html">upgrading guide</a>.</p>
     <div class="grid">
-      <div class="card reveal"><h3>Rust and Go <small>1.4.0</small></h3><p>Pick PHP, Rust or Go for the gateway, add auth, media and notification services to any of them, and write Go microservices behind the PHP gateway.</p></div>
+      <div class="card reveal"><h3>One language per project <small>1.5.0</small></h3><p>Auth, media and notifications now exist in Rust and Go, and <code>generate service</code> writes your project&rsquo;s language.</p><p><a href="#backends">What each language includes</a></p></div>
+      <div class="card reveal"><h3>Portals with accounts <small>1.5.0</small></h3><p><code>--auth</code> gives complete sign-in, settings, media and notification screens.</p><p><a href="#portals">How to use them</a></p></div>
+      <div class="card reveal"><h3>Fixes <small>1.5.0</small></h3><p>Portals moved to a Next.js release without the known advisories. Go services no longer lose the first event on a new topic.</p></div>
+      <div class="card reveal"><h3>Rust and Go arrive <small>1.4.0</small></h3><p>Choose the backend at <code>create</code>, with ready-made services and Go microservices.</p></div>
       <div class="card reveal"><h3>Two fixes <small>1.4.0</small></h3><p>The gateway no longer repeats the prefix when you call a service&rsquo;s base path, and the production image of PHP apps now starts with the Kafka kit included.</p></div>
       <div class="card reveal"><h3>Postgres by default</h3><p><code>create</code> now uses PostgreSQL unless you pass <code>--db sqlite</code> or <code>--db mysql</code>. <code>dev</code> starts it, waits for it, and runs migrations and the role seeder, so a fresh project no longer answers 500 on its first request.</p></div>
       <div class="card reveal"><h3>Clients from the CLI</h3><p><code>add portals</code> and <code>generate app web|mobile</code> scaffold Next.js and Flutter clients with the gateway URL and CORS already set, and <code>dev</code> starts them with the API. Before, you hand-created the app and ran each portal in its own terminal.</p></div>
